@@ -316,27 +316,28 @@ func (field *Field) Span() Span {
 }
 
 type Method struct {
-	Name                 string
-	NameSpan             Span
-	Doc                  string
-	TypeParamsAST        []TypeParameterNode
-	GoName               string
-	IsStatic             bool
-	ContextualSelf       bool
-	Generated            bool
-	InheritedFromGeneric bool
-	ParametersSpan       Span
-	ParameterAST         []ParameterNode
-	ParameterAnnotations map[string][]AnnotationUse
-	ResultSpan           Span
-	ResultAST            TypeNode
-	ResultFieldsAST      []ParameterNode
-	Owner                *File
-	BodySpan             Span
-	SpanValue            Span
-	BodyTokens           []Token
-	BodyAST              *BlockStmt
-	Annotations          []AnnotationUse
+	Name                  string
+	NameSpan              Span
+	Doc                   string
+	TypeParamsAST         []TypeParameterNode
+	GoName                string
+	IsStatic              bool
+	ContextualSelf        bool
+	SpecializedStaticSelf bool
+	Generated             bool
+	InheritedFromGeneric  bool
+	ParametersSpan        Span
+	ParameterAST          []ParameterNode
+	ParameterAnnotations  map[string][]AnnotationUse
+	ResultSpan            Span
+	ResultAST             TypeNode
+	ResultFieldsAST       []ParameterNode
+	Owner                 *File
+	BodySpan              Span
+	SpanValue             Span
+	BodyTokens            []Token
+	BodyAST               *BlockStmt
+	Annotations           []AnnotationUse
 }
 
 // memberVisibleToSubclass reports whether a member is inherited by child

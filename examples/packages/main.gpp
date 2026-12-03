@@ -1,14 +1,14 @@
 package main
 
 import (
-    "fmt"
-    demo.people
+	"fmt"
+	demo.people
 )
 
 func main() {
-    person := people.Person("Bob")
-    employee := people.Employee("Ada")
+	person := people.Person("Bob")
+	employee := people.Employee("Ada")
 
-    fmt.Println(person.Greet())
-    fmt.Println(employee.Greet())
+	fmt.Println(person.Greet())
+	fmt.Println(employee.Greet())
 }

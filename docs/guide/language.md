@@ -166,7 +166,7 @@ enum Status {
 
 ## Less ceremony in expressions
 
-String interpolation, lambdas, safe access, and lazy error fallback keep
+String interpolation, lambdas, safe access, and error fallback keep
 common application code compact:
 
 ```go

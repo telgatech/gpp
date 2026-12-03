@@ -6,9 +6,11 @@ import (
 	"fmt"
 	htmltemplate "html/template"
 	"mime"
+	neturl "net/url"
 	stdhttp "net/http"
 	"strconv"
 	"strings"
+	"time"
 	"golang.org/x/net/websocket"
 	std "gpp/std"
 	tpl "gpp/tpl"
@@ -30,10 +32,36 @@ class BindError {
 	}
 }
 
+// Account is the authenticated identity shared by the HTTP server and account services.
+class Account {
+    ID string
+    Email string
+    SignupType string
+    Verified bool
+    Roles []string
+
+    func HasRole(role string) bool {
+        for _, current := range this.Roles {
+            if current == role { return true }
+        }
+        return false
+    }
+}
+
+// Session describes the authenticated session without exposing its cookie token.
+class Session {
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	SetupOnly bool
+    Bearer bool
+}
+
 // Context provides request data and response helpers to an HTTP handler.
 class Context {
 	Response stdhttp.ResponseWriter
 	Request *stdhttp.Request
+	// BaseURL is the optional canonical public origin configured on the hosting Server.
+	BaseURL string
 	Values map[string]any
 	Data map[string]any
 	Status int
@@ -42,6 +70,9 @@ class Context {
 	SSE *SSEStream
 	TemplateScope string
 	Templates *htmltemplate.Template
+	Account *Account
+	Session *Session
+	CSRFToken string
 
 	// Set stores a value for use by other handlers during the same request.
 	func Set(name string, value any) {
@@ -54,6 +85,38 @@ class Context {
 	// Get returns a value previously stored on this request context.
 	func Get(name string) any {
 		return this.Values[name]
+	}
+
+	// Flash sets a short-lived, one-time cookie for a template to display after a redirect.
+	// The kind selects the toast style; values are plain text, never secrets.
+	func Flash(kind string, value string) error {
+		if this.Request == nil || this.Response == nil || this.Written {
+			return fmt.Errorf("http: Flash must be called before writing the response")
+		}
+		if kind == "" || len(kind) > 32 || value == "" {
+			return fmt.Errorf("http: Flash requires a non-empty value and a kind of 1 to 32 characters")
+		}
+		for _, char := range kind {
+			if !((char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') || (char >= '0' && char <= '9') || char == '-' || char == '_') {
+				return fmt.Errorf("http: Flash kind may contain only ASCII letters, numbers, hyphens, or underscores")
+			}
+		}
+		encoded := neturl.QueryEscape(value)
+		if len(encoded) > 3500 { return fmt.Errorf("http: Flash value is too long") }
+		secure := this.Request.TLS != nil
+		if this.Request.URL != nil && strings.EqualFold(this.Request.URL.Scheme, "https") { secure = true }
+		forwardedProto := strings.TrimSpace(strings.SplitN(this.Request.Header.Get("X-Forwarded-Proto"), ",", 2)[0])
+		if strings.EqualFold(forwardedProto, "https") { secure = true }
+		stdhttp.SetCookie(this.Response, &stdhttp.Cookie{
+			Name: "gpp_flash_" + kind,
+			Value: encoded,
+			Path: "/",
+			MaxAge: 120,
+			Expires: time.Now().Add(2 * time.Minute),
+			SameSite: stdhttp.SameSiteLaxMode,
+			Secure: secure,
+		})
+		return nil
 	}
 
 	// Param returns the named wildcard path value for this request.
@@ -97,6 +160,11 @@ class Context {
 		}
 		_, err := this.Response.Write(body)
 		return err
+	}
+
+	// Write sends a response body with the given status and content type.
+	func Write(status int, body []byte, contentType string) error {
+		return this.commit(status, contentType, body)
 	}
 
 	// Text writes value as a plain-text response with status 200.

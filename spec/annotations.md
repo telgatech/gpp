@@ -38,7 +38,7 @@ annotation (
     Required on field, parameter
     Get(path string) on method
     Post(path string) on method
-    Auth on class, method
+    Auth(roles ...string) on class, method
 )
 
 This should feel consistent with:
@@ -182,7 +182,7 @@ annotation (
     Table(name string) on class
     Column(name string) on field
     Required on field, parameter
-    Auth on class, method
+    Auth(roles ...string) on class, method
 )
 
 If `on` is omitted, the annotation is valid on every annotation-capable declaration.
@@ -634,8 +634,7 @@ package web
 annotation (
     Get(path string) on method
     Post(path string) on method
-    Auth on class, method
-    Role(name string) on class, method
+    Auth(roles ...string) on class, method
 )
 
 Application:
@@ -645,7 +644,7 @@ class Users @{web.Auth} {
         ...
     }
 
-    func Create() struct @{web.Post("/users"), web.Role("admin")} {
+    func Create() struct @{web.Post("/users"), web.Auth("admin")} {
         ...
     }
 }

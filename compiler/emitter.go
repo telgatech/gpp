@@ -76,7 +76,7 @@ func EmitWithOptions(file *File, options CompileOptions) ([]byte, error) {
 			context.AvailableImports[class.SerializationQualifier] = "gpp/encoding"
 		}
 	}
-	context.Introspection.Enabled = fileUsesIntrospection(file)
+	context.Introspection.Enabled = context.Introspection.Enabled || fileUsesIntrospection(file)
 	context.Extensions = extensionMethodsForDeclarations(model.Packages[file.Package].Extensions, "")
 	if !options.NoPrelude {
 		if err := configurePrelude(&context, true); err != nil {
@@ -170,6 +170,7 @@ type constructorContext struct {
 	RecordValueTypes           map[string]string
 	RecordOnlyLowering         bool
 	InterpolationName          string
+	StaticSelfSpecializations  *map[string]staticSelfSpecialization
 }
 
 func collectGlobalValueTypesFromAST(declarations []ast.Decl, output map[string]string) {
@@ -242,13 +243,14 @@ func localConstructorContext(classes map[string]*ClassDecl) constructorContext {
 			ClassMethodTypes:      map[string]map[string]map[string]string{},
 			ClassFieldTypes:       map[string]map[string]string{},
 		},
-		FunctionSignatures:     map[string][]callableSignature{},
-		MethodSignatures:       map[string][]callableSignature{},
-		ClassMethodSignatures:  map[string]map[string][]callableSignature{},
-		StaticMethodSignatures: map[string]map[string][]callableSignature{},
-		Introspection:          newIntrospectionContext(classes),
-		Exceptions:             &exceptionContext{},
-		Annotations:            map[string]*AnnotationDecl{},
+		FunctionSignatures:        map[string][]callableSignature{},
+		MethodSignatures:          map[string][]callableSignature{},
+		ClassMethodSignatures:     map[string]map[string][]callableSignature{},
+		StaticMethodSignatures:    map[string]map[string][]callableSignature{},
+		Introspection:             newIntrospectionContext(classes),
+		Exceptions:                &exceptionContext{},
+		Annotations:               map[string]*AnnotationDecl{},
+		StaticSelfSpecializations: &map[string]staticSelfSpecialization{},
 	}
 
 	for _, class := range classes {
@@ -322,6 +324,11 @@ func emitFile(file *File, context constructorContext) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	selfSpecializations, err := emitStaticSelfSpecializations(context, interpolationName)
+	if err != nil {
+		return nil, err
+	}
+	body += selfSpecializations
 	embedImports, embedDefinitions := emitEmbedDeclarations(context.Embeds, body)
 	body = insertAfterImports(body, embedImports)
 	templateImports, templateDefinitions, err := emitTemplateDeclarations(file, context, body)
@@ -1930,6 +1937,12 @@ func emitClass(out *strings.Builder, file *File, class *ClassDecl, context const
 		if !method.IsStatic {
 			continue
 		}
+		if method.ContextualSelf && methodHasSelfConstructor(method) {
+			// A static method that constructs self must be specialized at each
+			// concrete class call site; Go cannot invoke constructors on an
+			// unconstrained type parameter.
+			continue
+		}
 		if err := emitStaticMethod(out, sourcePath, class, method, context, interpolationName); err != nil {
 			return err
 		}
@@ -2158,6 +2171,9 @@ func emitClass(out *strings.Builder, file *File, class *ClassDecl, context const
 		out.WriteString("\tif this.GppDynamicClass != nil { return this.GppDynamicClass }\n")
 	}
 	fmt.Fprintf(out, "\treturn Gpp%sClass\n}\n\n", class.Name)
+	if context.Introspection != nil && context.Introspection.Enabled && len(class.TypeParamsAST) == 0 {
+		fmt.Fprintf(out, "func (this *%s) GppCSVClass() *GppClass { return Gpp%sClass }\n\n", class.Name, class.Name)
+	}
 	fmt.Fprintf(out, "func (this *%s) GppRuntimeObject() any {\n", class.Name)
 	out.WriteString("\tif this == nil { return nil }\n")
 	if context.Introspection != nil && context.Introspection.Enabled {
@@ -2297,7 +2313,7 @@ func initializerParentCalls(class *ClassDecl, initializer Method, classes map[st
 			arguments = append(arguments, formatted)
 		}
 		result = append(result, initializerParentCall{
-			path:      []string{parentName},
+			path:      []string{classParentFieldName(parentName)},
 			helper:    constructorInitializerHelperName(*selected),
 			arguments: arguments,
 		})
@@ -2991,6 +3007,7 @@ func emitStaticMethod(out *strings.Builder, sourcePath string, class *ClassDecl,
 		out.WriteByte('\n')
 		return nil
 	}
+	context.CurrentParameterTypes = parameterTypeMapFromNodes(method.ParameterAST)
 	body, err := transformMethodInterpolation(method, interpolationName)
 	if err != nil {
 		return err
@@ -3060,7 +3077,9 @@ func emitStaticMethod(out *strings.Builder, sourcePath string, class *ClassDecl,
 	if err != nil {
 		return err
 	}
-	body, err = transformConstructors(body, context)
+	constructorCallContext := context
+	constructorCallContext.CurrentParameterTypes = methodContext.CurrentParameterTypes
+	body, err = transformConstructors(body, constructorCallContext)
 	if err != nil {
 		return err
 	}

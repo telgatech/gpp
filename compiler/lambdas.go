@@ -29,7 +29,8 @@ func lambdaFunctionTypesForCall(call *CallExpr, index int, context constructorCo
 	if call == nil || index < 0 || index >= len(call.Arguments) {
 		return nil
 	}
-	if name, ok := call.Callee.(*NameExpr); ok && name.Name == "__gppTernary" && len(call.Arguments) == 3 && (index == 1 || index == 2) {
+	callee := callCalleeWithoutTypeArguments(call.Callee)
+	if name, ok := callee.(*NameExpr); ok && name.Name == "__gppTernary" && len(call.Arguments) == 3 && (index == 1 || index == 2) {
 		valueTypes := cloneStringMap(context.GlobalValueTypes)
 		if valueTypes == nil {
 			valueTypes = map[string]string{}
@@ -53,16 +54,19 @@ func lambdaFunctionTypesForCall(call *CallExpr, index int, context constructorCo
 		}
 	}
 	candidates := []callableSignature{}
-	switch function := call.Callee.(type) {
+	switch function := callee.(type) {
 	case *NameExpr:
 		candidates = append(candidates, context.FunctionSignatures[function.Name]...)
 	case *SelectorExpr:
 		actualType := staticExpressionTypeNode(function.Receiver, context, context.CurrentParameterTypes)
-		className := strings.TrimPrefix(strings.TrimSpace(actualType), "*")
+		className, _ := lambdaReceiverClassType(actualType)
+
 		if receiver, ok := function.Receiver.(*NameExpr); ok && receiver.Name == "this" && context.CurrentClass != "" {
 			className = context.CurrentClass
 		}
-		candidates = append(candidates, context.ClassMethodSignatures[className][function.Name]...)
+		for _, candidate := range context.ClassMethodSignatures[className][function.Name] {
+			candidates = append(candidates, specializeLambdaSignatureForReceiver(candidate, actualType, context))
+		}
 		// Prelude extensions are also included in context.Extensions. Appending
 		// both lists here duplicates signatures and makes callback overloads
 		// appear ambiguous.
@@ -84,6 +88,7 @@ func lambdaFunctionTypesForCall(call *CallExpr, index int, context constructorCo
 	}
 	result := make([]*FunctionType, 0, len(candidates))
 	for _, candidate := range candidates {
+		candidate = specializeLambdaSignatureForCall(candidate, call)
 		if index >= len(candidate.Parameters) {
 			continue
 		}
@@ -94,6 +99,71 @@ func lambdaFunctionTypesForCall(call *CallExpr, index int, context constructorCo
 		result = append(result, functionType)
 	}
 	return result
+}
+
+func callCalleeWithoutTypeArguments(callee ExprNode) ExprNode {
+	switch value := callee.(type) {
+	case *IndexExpr:
+		return value.Receiver
+	case *IndexListExpr:
+		return value.Receiver
+	default:
+		return callee
+	}
+}
+
+func specializeLambdaSignatureForCall(signature callableSignature, call *CallExpr) callableSignature {
+	if call == nil || len(signature.TypeParams) == 0 {
+		return signature
+	}
+	typeArguments := explicitCallTypeArguments(call)
+	if len(typeArguments) != len(signature.TypeParams) {
+		return signature
+	}
+	substitutions := make(map[string]TypeNode, len(typeArguments))
+	for index, parameter := range signature.TypeParams {
+		substitutions[parameter.Name] = expressionTypeNode(typeArguments[index])
+	}
+	signature.Parameters = append([]parameterInfo(nil), signature.Parameters...)
+	for index := range signature.Parameters {
+		signature.Parameters[index].TypeAST = substituteTypeParameters(signature.Parameters[index].TypeAST, substitutions)
+	}
+	signature.ResultAST = substituteTypeParameters(signature.ResultAST, substitutions)
+	return signature
+}
+
+func lambdaReceiverClassType(typeName string) (string, TypeNode) {
+	instance := parseTypeText(strings.TrimSpace(typeName))
+	for {
+		pointer, ok := instance.(*PointerType)
+		if !ok {
+			break
+		}
+		instance = pointer.Element
+	}
+	named, ok := instance.(*NamedType)
+	if !ok {
+		return "", nil
+	}
+	return strings.Join(named.Parts, "."), named
+}
+
+func specializeLambdaSignatureForReceiver(signature callableSignature, receiverType string, context constructorContext) callableSignature {
+	className, instance := lambdaReceiverClassType(receiverType)
+	if className == "" || instance == nil {
+		return signature
+	}
+	target, ok := context.Targets[className]
+	if !ok || target.Class == nil {
+		return signature
+	}
+	substitutions := classTypeSubstitutions(target.Class, instance)
+	signature.Parameters = append([]parameterInfo(nil), signature.Parameters...)
+	for index := range signature.Parameters {
+		signature.Parameters[index].TypeAST = substituteTypeParameters(signature.Parameters[index].TypeAST, substitutions)
+	}
+	signature.ResultAST = substituteTypeParameters(signature.ResultAST, substitutions)
+	return signature
 }
 
 func lowerLambdaExprNode(lambda *LambdaExpr, context constructorContext, expected []*FunctionType) (ExprNode, error) {
@@ -1233,7 +1303,7 @@ func lambdaExpectedTypesForCallAST(call *CallExpr, index int, context constructo
 		return nil
 	}
 	result := []string{}
-	switch function := call.Callee.(type) {
+	switch function := callCalleeWithoutTypeArguments(call.Callee).(type) {
 	case *NameExpr:
 		if function.Name == "__gppTernary" && len(call.Arguments) == 3 && (index == 1 || index == 2) {
 			if resultType := ternaryContextResultType(call, context, valueTypes); resultType != nil {
@@ -1251,14 +1321,17 @@ func lambdaExpectedTypesForCallAST(call *CallExpr, index int, context constructo
 			}
 		}
 		for _, signature := range context.FunctionSignatures[function.Name] {
+			signature = specializeLambdaSignatureForCall(signature, call)
 			if index < len(signature.Parameters) {
 				result = append(result, signature.Parameters[index].typeText())
 			}
 		}
 	case *SelectorExpr:
 		actualType := staticExpressionTypeNode(function.Receiver, context, valueTypes)
-		className := strings.TrimPrefix(strings.TrimSpace(actualType), "*")
+		className, _ := lambdaReceiverClassType(actualType)
 		for _, signature := range context.ClassMethodSignatures[className][function.Name] {
+			signature = specializeLambdaSignatureForReceiver(signature, actualType, context)
+			signature = specializeLambdaSignatureForCall(signature, call)
 			if index < len(signature.Parameters) {
 				result = append(result, signature.Parameters[index].typeText())
 			}

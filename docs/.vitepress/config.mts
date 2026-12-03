@@ -55,6 +55,7 @@ export default defineConfig({
     nav: [
       { text: 'Features', link: '/features/' },
       { text: 'Guide', link: '/guide/getting-started' },
+      { text: 'Cookbook', link: '/cookbook/' },
       { text: 'Examples', link: '/examples/' },
       { text: 'Language', link: '/guide/language' },
       { text: 'Standard library', link: '/guide/standard-library' },
@@ -64,6 +65,36 @@ export default defineConfig({
       { text: 'About', link: '/about' }
     ],
     sidebar: {
+      '/cookbook/': [
+        {
+          text: 'Cookbook',
+          items: [
+            { text: 'Build an app', link: '/cookbook/#build-an-app' },
+            { text: 'Start an HTTP app', link: '/cookbook/#start-an-http-app' },
+            { text: 'Build a CRUD JSON API', link: '/cookbook/#build-a-crud-json-api' },
+            { text: 'Add accounts', link: '/cookbook/#add-accounts-to-an-app' },
+            { text: 'Account settings routes', link: '/cookbook/#add-app-settings-to-the-account-page' },
+            { text: 'Add a Markdown blog', link: '/cookbook/#add-a-markdown-blog' },
+            { text: 'Go and GPP together', link: '/cookbook/#use-go-and-gpp-together' },
+            { text: 'Background work', link: '/cookbook/#add-background-work' },
+            { text: 'Send email notifications', link: '/cookbook/#send-email-notifications' },
+            { text: 'Durable background jobs', link: '/cookbook/#process-durable-background-jobs' },
+            { text: 'Order workflow', link: '/cookbook/#build-a-multi-step-order-workflow' },
+            { text: 'Scheduled work', link: '/cookbook/#run-scheduled-cleanup-or-reports' },
+            { text: 'Cache results', link: '/cookbook/#cache-expensive-results' },
+            { text: 'Language patterns', link: '/cookbook/#language-patterns' },
+            { text: 'Classes and construction', link: '/cookbook/#model-a-domain-with-classes' },
+            { text: 'Enums and state', link: '/cookbook/#represent-a-process-with-enums' },
+            { text: 'Transform collections', link: '/cookbook/#transform-collections' },
+            { text: 'Handle errors', link: '/cookbook/#handle-errors-where-you-can-recover' },
+            { text: 'Error fallbacks', link: '/cookbook/#provide-fallbacks-for-failed-operations' },
+            { text: 'Optional data', link: '/cookbook/#work-safely-with-optional-data' },
+            { text: 'Regular expressions', link: '/cookbook/#match-text-with-regular-expressions' },
+            { text: 'Generic code', link: '/cookbook/#write-reusable-generic-code' },
+            { text: 'Annotations and metadata', link: '/cookbook/#add-metadata-to-models-and-routes' }
+          ]
+        }
+      ],
       '/features/': [
         {
           text: 'Core language changes',
@@ -121,6 +152,7 @@ export default defineConfig({
           items: [
             { text: 'Overview', link: '/guide/standard-library' },
             { text: 'Prelude (implicit)', link: '/guide/standard-library/prelude' },
+            { text: 'gpp/csv', link: '/guide/standard-library/csv' },
             { text: 'gpp/cron', link: '/guide/standard-library/cron' },
             { text: 'gpp/sql', link: '/guide/standard-library/sql' },
             { text: 'gpp/orm', link: '/guide/standard-library/orm' },

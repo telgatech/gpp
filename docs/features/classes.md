@@ -459,8 +459,8 @@ next to the class without introducing a separate builder framework:
 class User {
     Name string
 
-    static func Guest() *User {
-        return User(Name: "Guest")
+    static func Guest() *self {
+        return self(Name: "Guest")
     }
 }
 

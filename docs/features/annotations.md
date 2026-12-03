@@ -55,7 +55,6 @@ beside that declaration:
 import http "gpp/http"
 
 class App @{
-    http.IP("127.0.0.1"),
     http.Swagger,
 } {}
 ```
@@ -134,28 +133,24 @@ class Employee : orm.Model @{orm.Table("employees")} {
 
 ### `gpp/http`
 
-Server annotations configure the listener, route prefix, static files,
+Server and mountable-class annotations configure route prefixes, static files,
 documentation, and authentication. Method annotations declare HTTP routes and
 authorization metadata.
 
 | Annotation | Target | Example |
 | --- | --- | --- |
-| `IP(addr)` | Class | `@{http.IP("127.0.0.1")}` |
-| `Unix(path)` | Class | `@{http.Unix("/var/run/app.sock")}` |
 | `Prefix(path)` | Class | `@{http.Prefix("/api")}` |
 | `Files(path, dir, DirListing = false)` | Class | `@{http.Files("/static/", "./public")}` or `@{http.Files("/static/", "./public", DirListing: true)}` |
-| `OpenAPI(path)` | Class | `@{http.OpenAPI("/openapi.json")}` or `@{http.OpenAPI}` |
-| `Swagger(path)` | Class | `@{http.Swagger("/swagger")}` or `@{http.Swagger}` |
+| `OpenAPI(path)` | Server or mountable class | `@{http.OpenAPI("/openapi.json")}` or `@{http.OpenAPI}` |
+| `Swagger(path)` | Server or mountable class | `@{http.Swagger("/swagger")}` or `@{http.Swagger}` |
 | `OAuth(options...)` | Class | `@{http.OAuth(http.OAuthProvider.Google)}` |
-| `Auth` | Class or method | `@{http.Auth}` |
-| `Role(name)` | Class or method | `@{http.Role("admin")}` |
+| `Auth(roles...)` | Class or method | `@{http.Auth}`, `@{http.Auth("admin")}`, or `@{http.Auth("admin", "editor")}` |
 | `GET(path)` | Method | `@{http.GET("/items/{id}")}` |
 | `POST(path)` | Method | `@{http.POST("/items")}` |
 | `PUT(path)` | Method | `@{http.PUT("/items/{id}")}` |
 | `PATCH(path)` | Method | `@{http.PATCH("/items/{id}")}` |
 | `DELETE(path)` | Method | `@{http.DELETE("/items/{id}")}` |
 | `WebSocket(path)` | Method | `@{http.WebSocket("/events")}` |
-| `NoAuth` | Method | `@{http.NoAuth}` |
 
 For example, configure an API server and add a protected route:
 
@@ -163,7 +158,6 @@ For example, configure an API server and add a protected route:
 import http "gpp/http"
 
 class App : http.Server @{
-    http.IP("127.0.0.1"),
     http.Prefix("/api"),
     http.OpenAPI,
     http.Swagger,
@@ -173,17 +167,21 @@ class App : http.Server @{
         return ctx.JSON(struct(ok: true))
     }
 
-    func Admin(ctx *http.Context) error
-        @{http.GET("/admin"), http.Auth, http.Role("admin")} {
+    func Admin(ctx *http.Context) error @{http.GET("/admin"), http.Auth("admin")} {
         return ctx.Text("admin")
     }
 }
 ```
 
+Listener addresses are selected at startup with `app.Listen(...)`, rather than
+annotations. For example, `app.Listen(8080, ips: string["127.0.0.1"])` binds
+to one interface, while `app.Listen(unix: "./app.sock")` binds a Unix socket.
+
 `OpenAPI` defaults to `/openapi.json` and `Swagger` defaults to `/swagger`;
-both accept an optional path. `OAuth` accepts provider options. `NoAuth` can
-mark a method that should be exempt from class-level authentication policy.
-Use `IP` and pass the port to `Listen(port)`, or use `Unix` to choose a Unix-domain socket.
+both accept an optional path. `OAuth` accepts provider options. `Auth` requires
+the mounted `gpp/exp/http.Accounts` service; its optional role argument adds an
+authorization check. Choose TCP interfaces or a Unix socket with the optional
+arguments to `Listen`.
 
 ### `gpp/test`
 

@@ -1,8 +1,8 @@
 package gpp.http
 
+import "time"
+
 annotation (
-    IP(addr string) on class
-    Unix(path string) on class
     Prefix(path string) on class
     Mountable on class
 
@@ -15,8 +15,11 @@ annotation (
     Query(name string = "") on parameter
     Body on parameter
     Summary(text string) on method
+    Title(text string) on method
     Description(text string) on method
     Tags(names ...string) on method
+    CacheControl(policy string) on class, method
+    RateLimit(requests int, window time.Duration) on class, method
     RequestBody(contentType string, description string, example any) on method
     ResponseBody(status int, description string, contentType string, example any) on method
 
@@ -26,7 +29,5 @@ annotation (
     OpenAPI(path string = "/openapi.json") on class
     Swagger(path string = "/swagger") on class
     OAuth(options ...any) on class
-    Auth on class, method
-    NoAuth on method
-    Role(name string) on class, method
+    Auth(roles ...string) on class, method
 )

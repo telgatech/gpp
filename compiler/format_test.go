@@ -88,6 +88,37 @@ func TestFormatSourcePreservesTemplateBodyWhitespace(t *testing.T) {
 	}
 }
 
+func TestFormatSourceFormatsCodeAfterRawStringAndAnnotationSpacing(t *testing.T) {
+	source := "class API {\n" +
+		"func load() {\n" +
+		"if _, err := views.Parse(`\n" +
+		"  <p>keep this indentation</p>\n" +
+		"`); err != nil {\n" +
+		"panic(err)\n" +
+		"}\n" +
+		"}\n" +
+		"func Health() error @{ http.GET(\"/health\")  } {\n" +
+		"return nil\n" +
+		"}\n" +
+		"}\n"
+	formatted := FormatSource(source)
+	if !strings.Contains(formatted, "@{http.GET(\"/health\")}") {
+		t.Fatalf("inline annotation spacing was not normalized:\n%s", formatted)
+	}
+	if !strings.Contains(formatted, "\n\t\t\tpanic(err)\n") {
+		t.Fatalf("code after the raw string was not indented with its block:\n%s", formatted)
+	}
+	if !strings.Contains(formatted, "\n\t\t`); err != nil {\n") {
+		t.Fatalf("raw string closing line was not aligned with surrounding code:\n%s", formatted)
+	}
+	if !strings.Contains(formatted, "  <p>keep this indentation</p>") {
+		t.Fatalf("raw string content whitespace changed:\n%s", formatted)
+	}
+	if again := FormatSource(formatted); again != formatted {
+		t.Fatalf("formatter is not idempotent at a raw string boundary:\nfirst:\n%s\nsecond:\n%s", formatted, again)
+	}
+}
+
 func TestFormatSourceFormatsNestedExceptionHandlers(t *testing.T) {
 	source := `import (
 "errors"
@@ -108,21 +139,21 @@ fmt.Println("finished")
 }
 `
 	want := `import (
-    "errors"
-    "fmt"
+	"errors"
+	"fmt"
 )
 func main() {
-    try {
-        if true {
-            work()
-        }
-    } catch ValidationError, PermissionError e {
-        fmt.Println(e)
-    } catch e {
-        fmt.Println(errors.Unwrap(e))
-    } finally {
-        fmt.Println("finished")
-    }
+	try {
+		if true {
+			work()
+		}
+	} catch ValidationError, PermissionError e {
+		fmt.Println(e)
+	} catch e {
+		fmt.Println(errors.Unwrap(e))
+	} finally {
+		fmt.Println("finished")
+	}
 }
 `
 	got := FormatSource(source)
@@ -276,7 +307,7 @@ q *queue.Queue
 }
 `
 	want := `class Worker {
-    q *queue.Queue
+	q *queue.Queue
 }
 `
 	if got := FormatSource(source); got != want {
@@ -299,7 +330,7 @@ q *queue.Queue
 `
 	want := `class Worker {}
 var(
-    q *queue.Queue
+	q *queue.Queue
 )
 `
 	if got := FormatSource(source); got != want {
@@ -324,9 +355,9 @@ q *queue.Queue
 `
 	want := `class Worker {}
 func main() {
-    var(
-        q *queue.Queue
-    )
+	var(
+		q *queue.Queue
+	)
 }
 `
 	if got := FormatSource(source); got != want {
@@ -351,7 +382,7 @@ func TestFormatSourceSpacesLogicalOrAssignment(t *testing.T) {
 foo||=Foo()
 }`
 	want := `func main() {
-    foo ||= Foo()
+	foo ||= Foo()
 }
 `
 	if got := FormatSource(source); got != want {
@@ -365,8 +396,8 @@ values:=map(coffee:2.5, tea:1.75)
 headers:=map("X-Request-ID":"req-42")
 }`
 	want := `func main() {
-    values := map(coffee: 2.5, tea: 1.75)
-    headers := map("X-Request-ID": "req-42")
+	values := map(coffee: 2.5, tea: 1.75)
+	headers := map("X-Request-ID": "req-42")
 }
 `
 	if got := FormatSource(source); got != want {
@@ -397,9 +428,9 @@ outer(inner() )
 println("keep this ) ")
 }`
 	want := `func main() {
-    people.Each(person => fmt.Printf("  %d %s\n", person.Id, person.Name))
-    outer(inner())
-    println("keep this ) ")
+	people.Each(person => fmt.Printf("  %d %s\n", person.Id, person.Name))
+	outer(inner())
+	println("keep this ) ")
 }
 `
 	if got := FormatSource(source); got != want {
@@ -410,7 +441,7 @@ println("keep this ) ")
 func TestFormatSourceTrimsBlockEdgeBlankLinesAndPreservesOpaqueWhitespace(t *testing.T) {
 	source := "func main(){\n\nraw := `first\n  \n  \nlast`\ncall()\n\n}\n" +
 		"template Page() {\n<div>\n  \n\n\n</div>\n}\n"
-	want := "func main() {\n    raw := `first\n  \n  \nlast`\n    call()\n}\n" +
+	want := "func main() {\n\traw := `first\n  \n  \nlast`\n\tcall()\n}\n" +
 		"template Page() {\n<div>\n  \n\n\n</div>\n}\n"
 	if got := FormatSource(source); got != want {
 		t.Fatalf("block edge blank lines or opaque whitespace were mishandled:\n%s", got)

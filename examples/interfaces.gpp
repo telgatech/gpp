@@ -1,21 +1,21 @@
 import "fmt"
 
 interface Greeter {
-    Greet() string
+	Greet() string
 }
 
 struct Person {
-    Name string
+	Name string
 }
 
 func (person Person) Greet() string {
-    return "Hello, " + person.Name
+	return "Hello, " + person.Name
 }
 
 func greet(value Greeter) {
-    fmt.Println(value.Greet())
+	fmt.Println(value.Greet())
 }
 
 func main() {
-    greet(Person(Name: "Ada"))
+	greet(Person(Name: "Ada"))
 }

@@ -134,13 +134,16 @@ directly, and use `-module` when local Go imports need a real module path:
 gpp run -output build/gpp -module example.com/myapp .
 ```
 
-Useful maintenance commands:
+Optional maintenance and diagnostic commands:
 
 ```bash
 gpp clean
 gpp doctor
 gpp version
 ```
+
+You can build and run after editing GPP sources or rebuilding the compiler
+without running `gpp clean`; generated output is refreshed automatically.
 
 ## Working with existing Go
 

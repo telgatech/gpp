@@ -1,0 +1,431 @@
+package gpp.csv
+
+import (
+	"encoding"
+	stdcsv "encoding/csv"
+	"fmt"
+	"io"
+	"reflect"
+	"strconv"
+	"strings"
+)
+
+annotation Name(name string) on field
+
+type gppCSVRecordFieldProvider interface {
+	GppRecordFieldCount() int
+	GppRecordFieldName(index int) string
+	GppRecordField(index int) any
+}
+
+type gppCSVClassProvider interface {
+	GppCSVClass() *GppClass
+}
+
+// Parser reads a CSV stream and converts its records into typed rows.
+class Parser[T any] {
+	reader *stdcsv.Reader
+	headers bool
+	header []string
+	headerRead bool
+	row int
+
+	func init(reader *stdcsv.Reader, headers bool) {
+		this.reader = reader
+		this.headers = headers
+	}
+
+	// Each decodes one row at a time and calls handler. It stops on the first
+	// CSV, conversion, or constructor error, so memory use stays constant.
+	func Each(handler func(T)) error {
+		if handler == nil {
+			return fmt.Errorf("csv: row handler is nil")
+		}
+		return this.each(func(value T) error {
+			handler(value)
+			return nil
+		})
+	}
+
+	// EachError streams rows to a handler that can stop parsing by returning an error.
+	func EachError(handler func(T) error) error {
+		if handler == nil {
+			return fmt.Errorf("csv: row handler is nil")
+		}
+		return this.each(handler)
+	}
+
+	// All reads the remaining rows into memory. Use Each for large files.
+	func All() ([]T, error) {
+		values := []T{}
+		err := this.EachError(func(value T) error {
+			values = append(values, value)
+			return nil
+		})
+		return values, err
+	}
+
+	func each(handler func(T) error) error {
+		if this == nil || this.reader == nil {
+			return fmt.Errorf("csv: parser is nil")
+		}
+		if this.headers && !this.headerRead {
+			header, err := this.reader.Read()
+			this.headerRead = true
+			if err != nil {
+				if err == io.EOF {
+					return nil
+				}
+				return fmt.Errorf("csv: read header: %w", err)
+			}
+			this.row++
+			this.header = header
+			if _, err := gppCSVHeaderIndexes(header); err != nil {
+				return err
+			}
+		}
+		for {
+			record, err := this.reader.Read()
+			if err != nil {
+				if err == io.EOF {
+					return nil
+				}
+				return fmt.Errorf("csv: read row %d: %w", this.row+1, err)
+			}
+			this.row++
+			value, err := gppCSVDecodeRecord[T](this.header, record, this.headers)
+			if err != nil {
+				return fmt.Errorf("csv: row %d: %w", this.row, err)
+			}
+			if err := handler(value); err != nil {
+				return fmt.Errorf("csv: row %d: %w", this.row, err)
+			}
+		}
+	}
+}
+
+// Parse creates a streaming CSV parser. By default, the first record contains
+// column headers and comma separates fields. Set headers to false to map fields
+// by their declaration or constructor parameter order.
+func Parse[T any](source io.Reader, headers bool = true, delimiter rune = ',', comment rune = 0, trimLeadingSpace bool = false, lazyQuotes bool = false, fieldsPerRecord int = 0) (*Parser[T], error) {
+	if source == nil {
+		return nil, fmt.Errorf("csv: source is nil")
+	}
+	if delimiter == 0 || delimiter == '\r' || delimiter == '\n' || delimiter == '"' {
+		return nil, fmt.Errorf("csv: invalid delimiter %q", delimiter)
+	}
+	if comment != 0 && (comment == delimiter || comment == '\r' || comment == '\n' || comment == '"') {
+		return nil, fmt.Errorf("csv: invalid comment rune %q", comment)
+	}
+	reader := stdcsv.NewReader(source)
+	reader.Comma = delimiter
+	reader.Comment = comment
+	reader.TrimLeadingSpace = trimLeadingSpace
+	reader.LazyQuotes = lazyQuotes
+	reader.FieldsPerRecord = fieldsPerRecord
+	return Parser[T](reader: reader, headers: headers), nil
+}
+
+func gppCSVDecodeRecord[T any](headers []string, record []string, hasHeaders bool) (T, error) {
+	var value T
+	if fields, ok := any(&value).(gppCSVRecordFieldProvider); ok {
+		if err := gppCSVDecodeRecordShape(fields, headers, record, hasHeaders); err != nil {
+			return value, err
+		}
+		return value, nil
+	}
+	root := any(&value)
+	classProvider, ok := root.(gppCSVClassProvider)
+	allocated := false
+	if !ok {
+		root = any(value)
+		classProvider, ok = root.(gppCSVClassProvider)
+		allocated = true
+	}
+	if !ok || classProvider.GppCSVClass() == nil {
+		return value, fmt.Errorf("%T is not a supported GPP class or anonymous struct row", value)
+	}
+	class := classProvider.GppCSVClass()
+	if allocated && class.CSVNew == nil {
+		return value, fmt.Errorf("CSV construction metadata is unavailable for class %s", class.Name)
+	}
+	if allocated {
+		root = class.CSVNew()
+	}
+	if err := gppCSVDecodeClass(class, root, headers, record, hasHeaders); err != nil {
+		return value, err
+	}
+	if class.CSVAfterInit != nil {
+		class.CSVAfterInit(root)
+	}
+	if !allocated {
+		return value, nil
+	}
+	decoded, ok := root.(T)
+	if !ok { return value, fmt.Errorf("CSV constructor for %s returned %T, expected %T", class.Name, root, value) }
+	return decoded, nil
+}
+
+func gppCSVDecodeRecordShape(fields gppCSVRecordFieldProvider, headers []string, record []string, hasHeaders bool) error {
+	if hasHeaders {
+		if _, err := gppCSVHeaderIndexes(headers); err != nil {
+			return err
+		}
+	}
+	used := map[int]string{}
+	for column, raw := range record {
+		fieldIndex := column
+		name := fields.GppRecordFieldName(fieldIndex)
+		if hasHeaders {
+			if column >= len(headers) {
+				continue
+			}
+			var exists bool
+			fieldIndex, exists = gppCSVRecordFieldIndex(fields, headers[column])
+			if !exists {
+				continue
+			}
+			name = fields.GppRecordFieldName(fieldIndex)
+		}
+		if fieldIndex < 0 || fieldIndex >= fields.GppRecordFieldCount() {
+			continue
+		}
+		if previous, duplicate := used[fieldIndex]; duplicate {
+			columnName := name
+			if hasHeaders && column < len(headers) { columnName = headers[column] }
+			return fmt.Errorf("columns %q and %q map to the same field %q", previous, columnName, name)
+		}
+		if err := gppCSVAssign(fields.GppRecordField(fieldIndex), raw); err != nil {
+			return fmt.Errorf("column %q value %q: %w", name, raw, err)
+		}
+		columnName := name
+		if hasHeaders && column < len(headers) {
+			columnName = headers[column]
+		}
+		used[fieldIndex] = columnName
+	}
+	return nil
+}
+
+func gppCSVRecordFieldIndex(fields gppCSVRecordFieldProvider, header string) (int, bool) {
+	key := gppCSVNormalize(header)
+	for fieldIndex := 0; fieldIndex < fields.GppRecordFieldCount(); fieldIndex++ {
+		if key == gppCSVNormalize(fields.GppRecordFieldName(fieldIndex)) {
+			return fieldIndex, true
+		}
+	}
+	return 0, false
+}
+
+func gppCSVDecodeClass(class *GppClass, root any, headers []string, record []string, hasHeaders bool) error {
+	if class == nil {
+		return fmt.Errorf("class metadata is unavailable")
+	}
+	constructors := []GppMethod{}
+	for _, method := range class.Methods {
+		if method.Name == "init" && !method.Static && method.Invoke != nil {
+			constructors = append(constructors, method)
+		}
+	}
+	if len(constructors) > 0 {
+		selected, args, err := gppCSVSelectConstructor(constructors, headers, record, hasHeaders)
+		if err != nil {
+			return err
+		}
+		if _, err := selected.Invoke(root, args); err != nil {
+			return fmt.Errorf("constructor: %w", err)
+		}
+		return nil
+	}
+	if hasHeaders {
+		if _, err := gppCSVHeaderIndexes(headers); err != nil {
+			return err
+		}
+	}
+	used := map[int]string{}
+	for column, raw := range record {
+		fieldIndex := -1
+		position := 0
+		for index, field := range class.Fields {
+			if len(field.Name) == 0 || field.Name[0] < 'A' || field.Name[0] > 'Z' {
+				continue
+			}
+			if hasHeaders {
+				if column < len(headers) && gppCSVNormalize(gppCSVFieldName(field)) == gppCSVNormalize(headers[column]) {
+					fieldIndex = index
+					break
+				}
+			} else if position == column {
+				fieldIndex = index
+				break
+			}
+			position++
+		}
+		if fieldIndex < 0 {
+			continue
+		}
+		field := class.Fields[fieldIndex]
+		if previous, duplicate := used[fieldIndex]; duplicate {
+			columnName := field.Name
+			if hasHeaders && column < len(headers) {
+				columnName = headers[column]
+			}
+			return fmt.Errorf("columns %q and %q map to the same field %q", previous, columnName, field.Name)
+		}
+		if field.Addr == nil {
+			return fmt.Errorf("field %q has no generated address metadata", field.Name)
+		}
+		if err := gppCSVAssign(field.Addr(root), raw); err != nil {
+			name := field.Name
+			if hasHeaders && column < len(headers) {
+				name = headers[column]
+			}
+			return fmt.Errorf("column %q value %q: %w", name, raw, err)
+		}
+		columnName := field.Name
+		if hasHeaders && column < len(headers) {
+			columnName = headers[column]
+		}
+		used[fieldIndex] = columnName
+	}
+	return nil
+}
+
+func gppCSVSelectConstructor(constructors []GppMethod, headers []string, record []string, hasHeaders bool) (GppMethod, []any, error) {
+	indexes := map[string]int{}
+	if hasHeaders {
+		var err error
+		indexes, err = gppCSVHeaderIndexes(headers)
+		if err != nil {
+			return GppMethod{}, nil, err
+		}
+	}
+	selected := -1
+	var selectedArgs []any
+	for index, method := range constructors {
+		if len(method.Parameters) != len(record) && !hasHeaders {
+			continue
+		}
+		args := []any{}
+		matched := true
+		for parameterIndex, parameter := range method.Parameters {
+			column := parameterIndex
+			if hasHeaders {
+				var exists bool
+				column, exists = indexes[gppCSVNormalize(parameter.Name)]
+				if !exists {
+					matched = false
+					break
+				}
+			}
+			if column >= len(record) || parameter.ParseCSV == nil {
+				matched = false
+				break
+			}
+			value, err := parameter.ParseCSV(record[column])
+			if err != nil {
+				return GppMethod{}, nil, fmt.Errorf("constructor parameter %q, value %q: %w", parameter.Name, record[column], err)
+			}
+			args = append(args, value)
+		}
+		if !matched {
+			continue
+		}
+		if selected >= 0 && len(method.Parameters) == len(selectedArgs) {
+			return GppMethod{}, nil, fmt.Errorf("CSV headers match multiple init constructors")
+		}
+		if selected < 0 || len(method.Parameters) > len(selectedArgs) {
+			selected = index
+			selectedArgs = args
+		}
+	}
+	if selected < 0 {
+		return GppMethod{}, nil, fmt.Errorf("no init constructor matches the CSV headers or field order")
+	}
+	return constructors[selected], selectedArgs, nil
+}
+
+func gppCSVFieldName(field GppField) string {
+	if field.Annotations != nil {
+		if annotation := field.Annotations.Find("gpp.csv.Name"); annotation != nil && len(annotation.Args) > 0 {
+			if name, ok := annotation.Args[0].(string); ok && name != "" {
+				return name
+			}
+		}
+	}
+	return field.Name
+}
+
+func gppCSVHeaderIndexes(headers []string) (map[string]int, error) {
+	indexes := map[string]int{}
+	for index, header := range headers {
+		key := gppCSVNormalize(header)
+		if previous, exists := indexes[key]; exists {
+			return nil, fmt.Errorf("duplicate header %q in columns %d and %d", header, previous+1, index+1)
+		}
+		indexes[key] = index
+	}
+	return indexes, nil
+}
+
+func gppCSVNormalize(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	value = strings.ReplaceAll(value, "_", "")
+	value = strings.ReplaceAll(value, "-", "")
+	value = strings.ReplaceAll(value, " ", "")
+	return value
+}
+
+func gppCSVAssign(target any, input string) error {
+	if target == nil {
+		return fmt.Errorf("field is not writable")
+	}
+	value := reflect.ValueOf(target)
+	if value.Kind() != reflect.Ptr || value.IsNil() {
+		return fmt.Errorf("field address is not a non-nil pointer")
+	}
+	if value.Type().Implements(reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem()) {
+		return value.Interface().(encoding.TextUnmarshaler).UnmarshalText([]byte(input))
+	}
+	field := value.Elem()
+	if !field.CanSet() {
+		return fmt.Errorf("field is not writable")
+	}
+	if field.Kind() == reflect.Ptr {
+		if input == "" {
+			field.Set(reflect.Zero(field.Type()))
+			return nil
+		}
+		field.Set(reflect.New(field.Type().Elem()))
+		return gppCSVAssign(field.Interface(), input)
+	}
+	if input == "" && field.Kind() != reflect.String {
+		field.Set(reflect.Zero(field.Type()))
+		return nil
+	}
+	switch field.Kind() {
+	case reflect.String:
+		field.SetString(input)
+	case reflect.Bool:
+		parsed, err := strconv.ParseBool(input)
+		if err != nil { return err }
+		field.SetBool(parsed)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		parsed, err := strconv.ParseInt(input, 10, field.Type().Bits())
+		if err != nil { return err }
+		field.SetInt(parsed)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		parsed, err := strconv.ParseUint(input, 10, field.Type().Bits())
+		if err != nil { return err }
+		field.SetUint(parsed)
+	case reflect.Float32, reflect.Float64:
+		parsed, err := strconv.ParseFloat(input, field.Type().Bits())
+		if err != nil { return err }
+		field.SetFloat(parsed)
+	case reflect.Interface:
+		field.Set(reflect.ValueOf(input))
+	default:
+		return fmt.Errorf("cannot parse CSV text into %s", field.Type())
+	}
+	return nil
+}

@@ -115,6 +115,12 @@ func (context *recordContext) definitions() string {
 			fmt.Fprintf(&output, "\tcase %d: return &value.%s\n", index, field.Name)
 		}
 		output.WriteString("\tdefault: return nil\n\t}\n}\n\n")
+		fmt.Fprintf(&output, "func (value *%s) GppRecordFieldCount() int { return %d }\n\n", shape.GoName, len(shape.Fields))
+		fmt.Fprintf(&output, "func (value *%s) GppRecordFieldName(index int) string {\n\tswitch index {\n", shape.GoName)
+		for index, field := range shape.Fields {
+			fmt.Fprintf(&output, "\tcase %d: return %q\n", index, field.Name)
+		}
+		output.WriteString("\tdefault: return \"\"\n\t}\n}\n\n")
 		context.Emitted[shape.GoName] = true
 	}
 	return output.String()

@@ -1,5 +1,7 @@
 # GPP HTTP Error Templates and Context Response Helpers Addendum
 
+> **Current API note:** The `_errorTemplate()` hook described in this historical addendum has been removed. Server-generated errors now use a template named `error` when present, or the built-in error page when it is absent. The hook-specific design sections below are obsolete; see `spec/std.http.md` for the current server contract.
+
 ## 1. Overview
 
 This addendum defines:

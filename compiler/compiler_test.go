@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -691,7 +692,7 @@ import (
 
 var events []string
 
-class App : http.Server @{http.IP("127.0.0.1")} {
+class App : http.Server {
     func _beforeListen() error {
         events = append(events, "before-listen")
         return nil
@@ -749,7 +750,7 @@ class App : http.Server @{http.IP("127.0.0.1")} {
 func main() {
     app := App(Logger: log.New(os.Stdout, "", 0), CombinedLogFormat: true)
     done := make(chan error, 1)
-    go func() { done <- app.Listen(0) }()
+    go func() { done <- app.Listen(port: 0, ips: string["127.0.0.1"]) }()
 
     var response *stdhttp.Response
     var err error
@@ -835,7 +836,7 @@ import (
 	http "gpp/http"
 )
 
-class App : http.Server @{http.IP("127.0.0.1")} {
+class App : http.Server {
 	func Ping(ctx *http.Context) error @{http.GET("/ping")} {
 		return ctx.Text("pong")
 	}
@@ -844,7 +845,7 @@ class App : http.Server @{http.IP("127.0.0.1")} {
 func main() {
 	app := App()
 	done := make(chan error, 1)
-	go func() { done <- app.Listen(0) }()
+	go func() { done <- app.Listen(port: 0, ips: string["127.0.0.1"]) }()
 
 	var response *stdhttp.Response
 	for response == nil {
@@ -1437,7 +1438,23 @@ class HealthStatus {
 	OK bool
 }
 
-class App : http.Server @{http.IP("127.0.0.1"), http.OpenAPI, http.Swagger("/swagger")} {
+class MountedRoutes @{http.Mountable, http.OpenAPI, http.Swagger("/swagger")} {
+	func Index(ctx *http.Context) error @{
+		http.GET("/"),
+		http.ResponseBody(200, "Mounted service index", "application/json", struct(Name: "mounted"))
+	} {
+		return ctx.JSON(struct(Name: "mounted"))
+	}
+
+	func MountedHealth(ctx *http.Context) error @{
+		http.GET("/health"),
+		http.ResponseBody(200, "Mounted service health", "application/json", struct(OK: true))
+	} {
+		return ctx.JSON(struct(OK: true))
+	}
+}
+
+class App : http.Server @{http.OpenAPI, http.Swagger("/swagger")} {
 	func Hello(ctx *http.Context) error @{
 		http.GET("/hello/{name}"),
 		http.Summary("Say hello"),
@@ -1480,6 +1497,12 @@ func request(base string, path string) {
 	if path == "/openapi.json" && (strings.Contains(text, "/hello/{name}") || strings.Contains(text, "/page")) {
 		panic("OpenAPI should describe JSON endpoints, not plain-text or HTML routes")
 	}
+	if path == "/openapi.json" && strings.Contains(text, "/mounted/health") {
+		panic("server OpenAPI should not include routes owned by a mounted router")
+	}
+	if path == "/mounted/openapi.json" && (!strings.Contains(text, "/mounted/health") || !strings.Contains(text, "\"/mounted\"")) {
+		panic("mounted OpenAPI should describe its routes with the mount path")
+	}
 	fmt.Println(path, response.StatusCode,
 		strings.Contains(response.Header.Get("Content-Type"), "application/json"),
 		strings.Contains(response.Header.Get("Content-Type"), "text/html"),
@@ -1511,8 +1534,9 @@ func requestAsset(base string, path string, contentType string, marker string) {
 
 func main() {
 	app := App()
+	app.Mount(MountedRoutes(), "/mounted")
 	done := make(chan error, 1)
-	go func() { done <- app.Listen(0) }()
+	go func() { done <- app.Listen(port: 0, ips: string["127.0.0.1"]) }()
 	for app.HTTPServer == nil {
 		select {
 		case err := <-done:
@@ -1525,6 +1549,8 @@ func main() {
 	request(base, "/openapi.json")
 	request(base, "/swagger")
 	request(base, "/swagger/")
+	request(base, "/mounted/openapi.json")
+	request(base, "/mounted/swagger")
 	requestAsset(base, "/swagger/swagger-ui.css", "text/css", ".swagger-ui")
 	requestAsset(base, "/swagger/swagger-ui-bundle.js", "text/javascript", "SwaggerUIBundle")
 	requestAsset(base, "/swagger/swagger-ui-standalone-preset.js", "text/javascript", "StandaloneLayout")
@@ -1842,15 +1868,11 @@ template RootPage(post *Post) @{tpl.Path("/")} {
     <h1>{{.Title}}</h1>
 }
 
-template ErrorPage(data any) {
+template error(data any) {
     <h1>custom {{.Code}} {{.Message}}</h1>
 }
 
-class App : http.Server @{http.IP("127.0.0.1")} {
-    func _errorTemplate() string {
-        return "ErrorPage"
-    }
-
+class App : http.Server {
     func Root(ctx *http.Context) error @{http.GET("/")} {
         post := Post(Title: "selected by root path")
         return ctx.HTML(200, post)
@@ -1905,7 +1927,7 @@ func main() {
     if err := tpl.Execute(io.Discard, "Page", "hello"); err != nil { panic(err) }
     app := App()
     done := make(chan error, 1)
-    go func() { done <- app.Listen(0) }()
+    go func() { done <- app.Listen(port: 0, ips: string["127.0.0.1"]) }()
     for app.HTTPServer == nil {
         select {
         case err := <-done:
@@ -3583,6 +3605,40 @@ func TestCompileFilesWithOptionsUpdatesModuleForIncrementalOutput(t *testing.T) 
 	}
 }
 
+func TestCompileFilesWithOptionsInvalidatesIncrementalOutputForCompilerChanges(t *testing.T) {
+	inputDir := t.TempDir()
+	outputDir := t.TempDir()
+	sourcePath := filepath.Join(inputDir, "main.gpp")
+	if err := os.WriteFile(sourcePath, []byte("func main() {}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	compile := func(identity string) string {
+		t.Helper()
+		if err := CompileFilesWithOptions([]string{sourcePath}, outputDir, CompileOptions{
+			ModulePath:        "generated",
+			CompilerIdentity:  identity,
+			IncrementalOutput: true,
+		}); err != nil {
+			t.Fatalf("compile with cache identity %q: %v", identity, err)
+		}
+		data, err := os.ReadFile(filepath.Join(outputDir, generatedFilesManifestName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var manifest generatedFilesManifest
+		if err := json.Unmarshal(data, &manifest); err != nil {
+			t.Fatal(err)
+		}
+		return manifest.Packages["main"].Fingerprint
+	}
+
+	first := compile("compiler-build-a")
+	second := compile("compiler-build-b")
+	if first == "" || second == "" || first == second {
+		t.Fatalf("compiler identity did not invalidate incremental output: first=%q second=%q", first, second)
+	}
+}
+
 func TestCompileFilesWithOptionsCleansGeneratedOutput(t *testing.T) {
 	inputDir := t.TempDir()
 	outputDir := t.TempDir()
@@ -4184,6 +4240,12 @@ func TestCompileFilesSupportsCrossPackageClassIntrospection(t *testing.T) {
 
 	if err := os.WriteFile(people, []byte(`package demo.people
 
+class CookieOptions {}
+
+class AccountBase {
+    func init(cookie *CookieOptions) {}
+}
+
 class Person {
     Name string
 }
@@ -4197,9 +4259,12 @@ import (
     demo.people
 )
 
+class Example: people.AccountBase {}
+
 func main() {
     person := people.Person("Bob")
     fmt.Println(people.Person.Class.Name, person.Class.Name)
+    fmt.Println(Example.Class.Name)
 }
 `), 0644); err != nil {
 		t.Fatal(err)
@@ -4220,7 +4285,7 @@ func main() {
 	if err != nil {
 		t.Fatalf("generated cross-package introspection Go did not run: %v\n%s", err, output)
 	}
-	if string(output) != "Person Person\n" {
+	if string(output) != "Person Person\nExample\n" {
 		t.Fatalf("unexpected cross-package introspection output: %s", output)
 	}
 }
@@ -4847,6 +4912,126 @@ func main() {
 	command.Env = append(os.Environ(), "GOCACHE=/tmp/gpp-go-cache")
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("documented inherited static self factory did not run: %v\n%s", err, output)
+	}
+}
+
+func TestCompileFilesInheritedStaticSelfConstructorUsesCallingClassInitializer(t *testing.T) {
+	inputDir := t.TempDir()
+	outputDir := t.TempDir()
+	factoryPath := filepath.Join(inputDir, "factory.gpp")
+	factorySource := `
+class EntityFactory {
+    static func Create(name string) *self {
+        return self(name)
+    }
+
+    static func CreateWithSuffix(name string, suffix string) *self {
+        return self(name, suffix)
+    }
+
+    static func CreateWithID(id int) *self {
+        return self(id)
+    }
+}
+`
+	userPath := filepath.Join(inputDir, "user.gpp")
+	userSource := `
+
+class User : EntityFactory {
+    Name string
+    Constructor string
+    ID int
+
+    func init(name string) {
+        this.Name = name
+        this.Constructor = "name"
+    }
+
+    func init(name string, suffix string) {
+        this.Name = name + suffix
+        this.Constructor = "name+suffix"
+    }
+
+    func init(id int) {
+        this.Name = "number"
+        this.Constructor = "id"
+        this.ID = id
+    }
+
+    func _afterInit() {
+        this.Name += "!"
+    }
+}
+`
+	namedPath := filepath.Join(inputDir, "named.gpp")
+	namedSource := `
+func makeNamedUser() *User {
+    return User.Create(name: "Grace")
+}
+`
+	mainPath := filepath.Join(inputDir, "main.gpp")
+	mainSource := `
+
+func main() {
+    user := User.Create("Ada")
+    if user.Name != "Ada!" || user.Constructor != "name" {
+        panic("static self did not select the one-argument initializer")
+    }
+    named := makeNamedUser()
+    if named.Name != "Grace!" || named.Constructor != "name" {
+        panic("named static self did not select the one-argument initializer")
+    }
+    suffixed := User.CreateWithSuffix("Ada", " Lovelace")
+    if suffixed.Name != "Ada Lovelace!" || suffixed.Constructor != "name+suffix" {
+        panic("static self did not select the two-argument initializer")
+    }
+    namedSuffix := User.CreateWithSuffix(suffix: " Hopper", name: "Grace")
+    if namedSuffix.Name != "Grace Hopper!" || namedSuffix.Constructor != "name+suffix" {
+        panic("named static self did not select the two-argument initializer")
+    }
+    identified := User.CreateWithID(7)
+    if identified.Name != "number!" || identified.Constructor != "id" || identified.ID != 7 {
+        panic("static self did not select the int initializer")
+    }
+}
+`
+	for path, source := range map[string]string{
+		factoryPath: factorySource,
+		userPath:    userSource,
+		namedPath:   namedSource,
+		mainPath:    mainSource,
+	} {
+		if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := CompileFilesWithOptions([]string{factoryPath, userPath, namedPath, mainPath}, outputDir, CompileOptions{ModulePath: "generated"}); err != nil {
+		t.Fatalf("compile static self constructor: %v", err)
+	}
+	files, err := os.ReadDir(outputDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var generated strings.Builder
+	for _, file := range files {
+		if !strings.HasSuffix(file.Name(), ".go") {
+			continue
+		}
+		contents, err := os.ReadFile(filepath.Join(outputDir, file.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		generated.Write(contents)
+	}
+	generatedSource := generated.String()
+	if strings.Count(generatedSource, "func GppStatic_EntityFactory_Self_Create_User") != 1 {
+		t.Fatalf("expected one concrete static self specialization across files:\n%s", generatedSource)
+	}
+	command := exec.Command("go", "run", ".")
+	command.Dir = outputDir
+	command.Env = append(os.Environ(), "GOCACHE=/tmp/gpp-go-cache")
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("static self constructor did not run: %v\n%s\n%s", err, output, generatedSource)
 	}
 }
 

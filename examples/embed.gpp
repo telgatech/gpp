@@ -1,19 +1,19 @@
 import (
-    "fmt"
-    "io/fs"
+	"fmt"
+	"io/fs"
 )
 
 embed (
-    StaticFiles "examples/embed_assets/"
-    Schema "examples/embed_schema.sql"
+	StaticFiles "examples/embed_assets/"
+	Schema "examples/embed_schema.sql"
 )
 
 func main() {
-    try {
-        index := fs.ReadFile(StaticFiles, "index.html")
-        fmt.Println(string(index))
-        fmt.Println(string(Schema))
-    } catch err {
-        fmt.Println("embed example:", err)
-    }
+	try {
+		index := fs.ReadFile(StaticFiles, "index.html")
+		fmt.Println(string(index))
+		fmt.Println(string(Schema))
+	} catch err {
+		fmt.Println("embed example:", err)
+	}
 }

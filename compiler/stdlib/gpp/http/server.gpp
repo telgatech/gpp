@@ -2,15 +2,19 @@ package gpp.http
 
 import (
 	"bufio"
+	"container/list"
 	"compress/gzip"
 	"context"
+	"crypto/tls"
 	"fmt"
 	htmltemplate "html/template"
 	"log"
+	"math"
 	"mime"
 	"net"
 	"os"
 	"os/signal"
+	"net/url"
 	stdhttp "net/http"
 	gppwebsocket "golang.org/x/net/websocket"
 	"reflect"
@@ -31,12 +35,58 @@ type gppReadyListener struct {
 }
 
 func (listener *gppReadyListener) Accept() (net.Conn, error) {
-	listener.once.Do(func() { close(listener.ready) })
+	listener.once.Do(func() { listener.ready <- true })
 	return listener.Listener.Accept()
 }
 
 func gppServe(server *stdhttp.Server, listener net.Listener, ready chan bool, done chan error) {
 	done <- server.Serve(&gppReadyListener{Listener: listener, ready: ready})
+}
+
+func gppServeTLS(server *stdhttp.Server, listener net.Listener, certFile string, keyFile string, ready chan bool, done chan error) {
+	done <- server.ServeTLS(&gppReadyListener{Listener: listener, ready: ready}, certFile, keyFile)
+}
+
+func gppHTTPCloseListeners(listeners []net.Listener) {
+	for _, listener := range listeners {
+		if listener != nil { _ = listener.Close() }
+	}
+}
+
+func gppHTTPListen(port int, ips []string, unix string) ([]net.Listener, error) {
+	if unix != "" {
+		if len(ips) > 0 { return nil, fmt.Errorf("http: unix cannot be combined with ips") }
+		if port != 0 { return nil, fmt.Errorf("http: port cannot be set with a Unix socket") }
+		listener, err := net.Listen("unix", unix)
+		if err != nil { return nil, err }
+		return []net.Listener{listener}, nil
+	}
+
+	if len(ips) == 0 {
+		listener, err := net.Listen("tcp", ":"+fmt.Sprint(port))
+		if err != nil { return nil, err }
+		return []net.Listener{listener}, nil
+	}
+
+	listeners := []net.Listener{}
+	selectedPort := port
+	for _, ip := range ips {
+		if strings.TrimSpace(ip) == "" {
+			gppHTTPCloseListeners(listeners)
+			return nil, fmt.Errorf("http: Listen ips cannot contain an empty address")
+		}
+		address := net.JoinHostPort(ip, fmt.Sprint(selectedPort))
+		listener, err := net.Listen("tcp", address)
+		if err != nil {
+			gppHTTPCloseListeners(listeners)
+			return nil, fmt.Errorf("http: listen on %s: %w", address, err)
+		}
+		listeners = append(listeners, listener)
+		if port == 0 && len(listeners) == 1 {
+			selectedPort = listener.Addr().(*net.TCPAddr).Port
+		}
+	}
+	return listeners, nil
 }
 
 type gppHTTPRequestContextKey struct{}
@@ -48,11 +98,140 @@ type gppHTTPProductionTemplateCacheEntry struct {
 
 var gppHTTPProductionTemplateCache sync.Map
 
+type gppHTTPRateLimitEntry struct {
+	Key string
+	Tokens float64
+	UpdatedAt time.Time
+	Requests int
+	Window time.Duration
+}
+
+type gppHTTPRateLimiter struct {
+	mu sync.Mutex
+	entries map[string]*list.Element
+	lru *list.List
+	maxEntries int
+}
+
+var gppHTTPDefaultRateLimiter = &gppHTTPRateLimiter{
+	entries: map[string]*list.Element{},
+	lru: list.New(),
+	maxEntries: 65536,
+}
+
+func (limiter *gppHTTPRateLimiter) allow(key string, requests int, window time.Duration) (bool, time.Duration) {
+	now := time.Now()
+	rate := float64(requests) / window.Seconds()
+	capacity := float64(requests)
+	limiter.mu.Lock()
+	defer limiter.mu.Unlock()
+	item := limiter.entries[key]
+	var entry *gppHTTPRateLimitEntry
+	if item != nil {
+		entry = item.Value.(*gppHTTPRateLimitEntry)
+		limiter.lru.MoveToFront(item)
+		if entry.Requests != requests || entry.Window != window {
+			entry.Tokens = capacity
+			entry.UpdatedAt = now
+			entry.Requests = requests
+			entry.Window = window
+		}
+	} else {
+		if limiter.maxEntries > 0 && len(limiter.entries) >= limiter.maxEntries {
+			oldest := limiter.lru.Back()
+			if oldest != nil {
+				delete(limiter.entries, oldest.Value.(*gppHTTPRateLimitEntry).Key)
+				limiter.lru.Remove(oldest)
+			}
+		}
+		entry = &gppHTTPRateLimitEntry{Key: key, Tokens: capacity, UpdatedAt: now, Requests: requests, Window: window}
+		limiter.entries[key] = limiter.lru.PushFront(entry)
+	}
+	if elapsed := now.Sub(entry.UpdatedAt).Seconds(); elapsed > 0 {
+		entry.Tokens = math.Min(capacity, entry.Tokens+elapsed*rate)
+		entry.UpdatedAt = now
+	}
+	if entry.Tokens >= 1 {
+		entry.Tokens--
+		return true, 0
+	}
+	return false, time.Duration(math.Ceil((1-entry.Tokens)/rate*float64(time.Second)))
+}
+
+func gppHTTPIntegerArgument(value any) (int64, bool) {
+	if value == nil { return 0, false }
+	reflected := reflect.ValueOf(value)
+	switch reflected.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return reflected.Int(), true
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return int64(reflected.Uint()), true
+	default:
+		return 0, false
+	}
+}
+
+func gppHTTPValidateRateLimitAnnotations(annotations GppAnnotations) error {
+	for _, annotation := range annotations {
+		if annotation.Name != "RateLimit" && annotation.FullName != "gpp.http.RateLimit" { continue }
+		if len(annotation.Args) != 2 { return fmt.Errorf("http: RateLimit requires a request count and a time window") }
+		requests, requestsOK := gppHTTPIntegerArgument(annotation.Args[0])
+		window, windowOK := gppHTTPIntegerArgument(annotation.Args[1])
+		if !requestsOK || requests < 1 || requests > 1000000000 { return fmt.Errorf("http: RateLimit request count must be a positive integer") }
+		if !windowOK || window < 1 || window > int64((365*24*time.Hour)) { return fmt.Errorf("http: RateLimit window must be a positive duration no longer than one year") }
+	}
+	return nil
+}
+
+func gppHTTPClientIP(remoteAddress string) string {
+	host, _, err := net.SplitHostPort(remoteAddress)
+	if err == nil { remoteAddress = host }
+	if address := net.ParseIP(remoteAddress); address != nil { return address.String() }
+	if remoteAddress == "" { return "unknown" }
+	return remoteAddress
+}
+
+func gppHTTPEnforceRateLimitAnnotations(ctx *Context, annotations GppAnnotations, scope string) bool {
+	if ctx == nil || ctx.Request == nil { return true }
+	clientIP := gppHTTPClientIP(ctx.Request.RemoteAddr)
+	ruleIndex := 0
+	for _, annotation := range annotations {
+		if annotation.Name != "RateLimit" && annotation.FullName != "gpp.http.RateLimit" { continue }
+		ruleIndex++
+		requests, _ := gppHTTPIntegerArgument(annotation.Args[0])
+		window, _ := gppHTTPIntegerArgument(annotation.Args[1])
+		key := scope + "\x00" + strconv.Itoa(ruleIndex) + "\x00" + clientIP
+		allowed, retryAfter := gppHTTPDefaultRateLimiter.allow(key, int(requests), time.Duration(window))
+		if !allowed {
+			seconds := int(math.Ceil(retryAfter.Seconds()))
+			if seconds < 1 { seconds = 1 }
+			ctx.Response.Header().Set("Retry-After", strconv.Itoa(seconds))
+			_ = ctx.Text(stdhttp.StatusTooManyRequests, "too many requests")
+			return false
+		}
+	}
+	return true
+}
+
 type gppHTTPRequestState struct {
 	Context     *Context
 	FailureCode int
 	Failure     error
 	AfterHandled bool
+	Accounts gppHTTPAccountsService
+	Account *Account
+	AccountResolved bool
+}
+
+type gppHTTPAccountsService interface {
+	GppProtected_authenticate(ctx *Context) (*Account, error)
+	GppProtected_authorize(ctx *Context, account *Account, role string) (bool, error)
+	GppProtected_validateCSRF(ctx *Context) error
+	GppProtected_prepareRequest(ctx *Context) error
+	GppProtected_setMountPath(path string)
+	GppProtected_signInPath() string
+	GppProtected_twoFactorPath() string
+	GppProtected_allowsSetupPath(path string) bool
 }
 
 type gppHTTPLoggingResponseWriter struct {
@@ -247,11 +426,137 @@ func gppCallHandle(app GppServer, ctx *Context) error {
 	return app.GppProtected_handle(ctx)
 }
 
+func gppHTTPAuthRoles(annotations GppAnnotations) []string {
+	args := gppAnnotationArgs(annotations, "gpp.http.Auth")
+	roles := make([]string, 0, len(args))
+	for _, arg := range args {
+		role := strings.TrimSpace(fmt.Sprint(arg))
+		if role != "" {
+			roles = append(roles, role)
+		}
+	}
+	return roles
+}
+
+func gppHTTPAuthRequirement(classAnnotations GppAnnotations, methodAnnotations GppAnnotations) (bool, []string) {
+	required := gppHasAnnotation(classAnnotations, "gpp.http.Auth")
+	roles := gppHTTPAuthRoles(classAnnotations)
+	if gppHasAnnotation(methodAnnotations, "gpp.http.Auth") {
+		required = true
+		roles = gppHTTPAuthRoles(methodAnnotations)
+	}
+	return required, roles
+}
+
+func gppHTTPDescriptorRequiresAuth(descriptor *GppClass) bool {
+	if descriptor == nil {
+		return false
+	}
+	if gppHasAnnotation(descriptor.Annotations, "gpp.http.Auth") {
+		return true
+	}
+	for _, method := range descriptor.Methods {
+		if gppHasAnnotation(method.Annotations, "gpp.http.Auth") {
+			return true
+		}
+	}
+	return false
+}
+
+func gppHTTPSafeLocalPath(candidate string) (string, bool) {
+	if candidate == "" || !strings.HasPrefix(candidate, "/") || strings.HasPrefix(candidate, "//") || strings.ContainsAny(candidate, "\\\r\n") {
+		return "", false
+	}
+	parsed, err := url.Parse(candidate)
+	if err != nil || parsed.IsAbs() || parsed.Host != "" || parsed.User != nil {
+		return "", false
+	}
+	decodedPath, err := url.PathUnescape(parsed.EscapedPath())
+	if err != nil || strings.HasPrefix(decodedPath, "//") || strings.ContainsAny(decodedPath, "\\\r\n") {
+		return "", false
+	}
+	return parsed.RequestURI(), true
+}
+
+func gppHTTPAuthorizeRoute(app GppServer, state *gppHTTPRequestState, classAnnotations GppAnnotations, methodAnnotations GppAnnotations, ctx *Context) bool {
+	required, roles := gppHTTPAuthRequirement(classAnnotations, methodAnnotations)
+	if !required {
+		return true
+	}
+	accountsValue := app.GppProtected_accountsService()
+	accounts, _ := accountsValue.(gppHTTPAccountsService)
+	if state != nil && state.Accounts != nil {
+		accounts = state.Accounts
+	}
+	if accounts == nil {
+		gppCallError(app, ctx, stdhttp.StatusInternalServerError, fmt.Errorf("http: protected route requires a mounted gpp/exp/http.Accounts service"))
+		return false
+	}
+	var account *Account
+	if state != nil && state.AccountResolved {
+		account = state.Account
+	} else {
+		var err error
+		account, err = accounts.GppProtected_authenticate(ctx)
+		if err != nil {
+			gppCallError(app, ctx, stdhttp.StatusInternalServerError, err)
+			return false
+		}
+	}
+	if account == nil {
+		preference := gppHTTPAcceptPreferenceFor(ctx.Request.Header.Get("Accept"), "text/html")
+		if preference.accepted {
+			returnTo, ok := gppHTTPSafeLocalPath(ctx.Request.URL.RequestURI())
+			if !ok {
+				returnTo = "/"
+			}
+			ctx.Redirect(accounts.GppProtected_signInPath()+"?returnTo="+url.QueryEscape(returnTo), stdhttp.StatusSeeOther)
+		} else {
+			_ = ctx.Text(stdhttp.StatusUnauthorized, "authentication required")
+		}
+		return false
+	}
+	ctx.Account = account
+	if ctx.Session != nil && ctx.Session.SetupOnly && !accounts.GppProtected_allowsSetupPath(ctx.Request.URL.Path) {
+		ctx.Redirect(accounts.GppProtected_twoFactorPath(), stdhttp.StatusSeeOther)
+		return false
+	}
+	if len(roles) > 0 {
+		allowed := false
+		for _, role := range roles {
+			roleAllowed, err := accounts.GppProtected_authorize(ctx, account, role)
+			if err != nil {
+				gppCallError(app, ctx, stdhttp.StatusInternalServerError, err)
+				return false
+			}
+			if roleAllowed {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			_ = ctx.Text(stdhttp.StatusForbidden, "forbidden")
+			return false
+		}
+	}
+	switch ctx.Request.Method {
+	case stdhttp.MethodGet, stdhttp.MethodHead, stdhttp.MethodOptions, stdhttp.MethodTrace:
+	default:
+		if err := accounts.GppProtected_validateCSRF(ctx); err != nil {
+			_ = ctx.Text(stdhttp.StatusForbidden, "invalid CSRF token")
+			return false
+		}
+	}
+	return true
+}
+
 func gppDispatchRequests(app GppServer, routes stdhttp.Handler) stdhttp.Handler {
 	staticMounts := gppHTTPStaticMounts(app)
 	staticCacheControl := gppHTTPStringField(app, "PublicCacheControl")
 	logger := gppHTTPLogger(app)
 	combinedLogFormat := gppHTTPBoolField(app, "CombinedLogFormat")
+	accountsValue := app.GppProtected_accountsService()
+	accounts, _ := accountsValue.(gppHTTPAccountsService)
 	return stdhttp.HandlerFunc(func(response stdhttp.ResponseWriter, request *stdhttp.Request) {
 		started := time.Now()
 		var loggedResponse *gppHTTPLoggingResponseWriter
@@ -271,6 +576,10 @@ func gppDispatchRequests(app GppServer, routes stdhttp.Handler) stdhttp.Handler 
 			}()
 		}
 		ctx := gppNewContext(response, request)
+		ctx.BaseURL = gppHTTPStringField(app, "BaseURL")
+		if descriptor := gppRuntimeClass(app); descriptor != nil {
+			if !gppHTTPEnforceRateLimitAnnotations(ctx, descriptor.Annotations, "server:"+descriptor.Package+"."+descriptor.Name) { return }
+		}
 		ctx.TemplateScope = gppTemplateScope(app)
 		templates, templateErr := gppHTTPTemplatesForRequest(app)
 		if templateErr != nil {
@@ -278,7 +587,13 @@ func gppDispatchRequests(app GppServer, routes stdhttp.Handler) stdhttp.Handler 
 			return
 		}
 		ctx.Templates = templates
-		state := &gppHTTPRequestState{Context: ctx}
+		if accounts != nil {
+			if err := accounts.GppProtected_prepareRequest(ctx); err != nil {
+				gppCallError(app, ctx, stdhttp.StatusInternalServerError, err)
+				return
+			}
+		}
+		state := &gppHTTPRequestState{Context: ctx, Accounts: accounts, Account: ctx.Account, AccountResolved: accounts != nil}
 		if err := app.GppProtected_beforeRequest(ctx); err != nil {
 			gppCallError(app, ctx, stdhttp.StatusInternalServerError, err)
 			return
@@ -319,7 +634,8 @@ func gppDispatchRequests(app GppServer, routes stdhttp.Handler) stdhttp.Handler 
 	})
 }
 
-func gppHTTPListenerURL(address net.Addr) string {
+func gppHTTPListenerURL(address net.Addr, secure bool) string {
+	if unixAddress, ok := address.(*net.UnixAddr); ok { return "unix://" + unixAddress.Name }
 	tcpAddress, ok := address.(*net.TCPAddr)
 	if !ok {
 		return address.String()
@@ -328,7 +644,9 @@ func gppHTTPListenerURL(address net.Addr) string {
 	if tcpAddress.IP == nil || tcpAddress.IP.IsUnspecified() {
 		host = "localhost"
 	}
-	return "http://" + net.JoinHostPort(host, fmt.Sprint(tcpAddress.Port))
+	scheme := "http"
+	if secure { scheme = "https" }
+	return scheme + "://" + net.JoinHostPort(host, fmt.Sprint(tcpAddress.Port))
 }
 
 func gppHTTPPublicDir(app any) string {
@@ -349,7 +667,7 @@ func gppHTTPTemplates(app any) *htmltemplate.Template {
 	if value.Kind() != reflect.Struct {
 		return nil
 	}
-	field := value.FieldByName("Templates")
+	field := value.FieldByName("Template")
 	if !field.IsValid() || !field.CanInterface() {
 		return nil
 	}
@@ -386,7 +704,7 @@ func gppHTTPTemplatesForRequest(app any) (*htmltemplate.Template, error) {
 	templates := gppHTTPTemplates(app)
 	files := gppHTTPTemplateFiles(app)
 	if templates != nil && len(files) > 0 {
-		return nil, fmt.Errorf("http: configure either Templates or TemplateFiles, not both")
+		return nil, fmt.Errorf("http: configure either Template or TemplateFiles, not both")
 	}
 	if templates != nil || len(files) == 0 {
 		return templates, nil
@@ -412,7 +730,7 @@ func gppHTTPIsProduction() bool {
 
 func gppHTTPValidateTemplateConfig(app any) error {
 	if gppHTTPTemplates(app) != nil && len(gppHTTPTemplateFiles(app)) > 0 {
-		return fmt.Errorf("http: configure either Templates or TemplateFiles, not both")
+		return fmt.Errorf("http: configure either Template or TemplateFiles, not both")
 	}
 	return nil
 }
@@ -685,11 +1003,10 @@ func gppWriteMinimalError(ctx *Context) {
 	_, _ = ctx.Response.Write([]byte("500 Internal Server Error"))
 }
 
-func gppErrorTemplate(app GppServer) string {
-	if app == nil {
-		return gppDefaultErrorTemplate
-	}
-	return app.GppProtected_errorTemplate()
+func gppHTTPHasErrorTemplate(ctx *Context) bool {
+	if ctx == nil { return false }
+	if ctx.Templates != nil { return ctx.Templates.Lookup("error") != nil }
+	return tpl.HasIn(ctx.TemplateScope, "error")
 }
 
 func gppCallError(app GppServer, ctx *Context, code int, cause error) {
@@ -714,7 +1031,7 @@ func gppCallError(app GppServer, ctx *Context, code int, cause error) {
 	}
 }
 
-func gppRouteHandler(router any, app GppServer, methodName string, methodMetadata GppMethod, w stdhttp.ResponseWriter, r *stdhttp.Request) {
+func gppRouteHandler(router any, app GppServer, methodName string, methodMetadata GppMethod, classAnnotations GppAnnotations, w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	handler := reflect.ValueOf(router).MethodByName(methodName)
 	ctx, state := gppContextForRequest(w, r, router)
 	if !handler.IsValid() {
@@ -732,6 +1049,19 @@ func gppRouteHandler(router any, app GppServer, methodName string, methodMetadat
 			return
 		}
 	}
+	serverDescriptor := gppRuntimeClass(app)
+	routerDescriptor := gppRuntimeClass(router)
+	if routerDescriptor != nil && (serverDescriptor == nil || routerDescriptor.Package != serverDescriptor.Package || routerDescriptor.Name != serverDescriptor.Name) {
+		if !gppHTTPEnforceRateLimitAnnotations(ctx, classAnnotations, "class:"+routerDescriptor.Package+"."+routerDescriptor.Name) { return }
+	}
+	if routerDescriptor != nil {
+		methodScope := "route:"+routerDescriptor.Package+"."+routerDescriptor.Name+"."+methodName
+		if !gppHTTPEnforceRateLimitAnnotations(ctx, methodMetadata.Annotations, methodScope) { return }
+	}
+	if cacheControl := gppHTTPRouteCacheControl(classAnnotations, methodMetadata.Annotations); cacheControl != "" {
+		ctx.Response.Header().Set("Cache-Control", cacheControl)
+	}
+	if !gppHTTPAuthorizeRoute(app, state, classAnnotations, methodMetadata.Annotations, ctx) { return }
 	arguments, err := gppRouteArguments(handler, methodMetadata, ctx)
 	if err != nil {
 		if state != nil {
@@ -865,14 +1195,27 @@ func gppValidateRouteSignature(handler reflect.Value, methodMetadata GppMethod) 
 	return nil
 }
 
-func gppWebSocketRouteHandler(router any, app GppServer, methodName string, w stdhttp.ResponseWriter, r *stdhttp.Request) {
+func gppWebSocketRouteHandler(router any, app GppServer, methodName string, classAnnotations GppAnnotations, methodAnnotations GppAnnotations, w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	ctx, state := gppContextForRequest(w, r, router)
+	serverDescriptor := gppRuntimeClass(app)
+	routerDescriptor := gppRuntimeClass(router)
+	if routerDescriptor != nil && (serverDescriptor == nil || routerDescriptor.Package != serverDescriptor.Package || routerDescriptor.Name != serverDescriptor.Name) {
+		if !gppHTTPEnforceRateLimitAnnotations(ctx, classAnnotations, "class:"+routerDescriptor.Package+"."+routerDescriptor.Name) { return }
+	}
+	if routerDescriptor != nil {
+		methodScope := "route:"+routerDescriptor.Package+"."+routerDescriptor.Name+"."+methodName
+		if !gppHTTPEnforceRateLimitAnnotations(ctx, methodAnnotations, methodScope) { return }
+	}
+	if cacheControl := gppHTTPRouteCacheControl(classAnnotations, methodAnnotations); cacheControl != "" {
+		ctx.Response.Header().Set("Cache-Control", cacheControl)
+	}
 	if state == nil {
 		if err := app.GppProtected_beforeRequest(ctx); err != nil {
 			gppCallError(app, ctx, stdhttp.StatusInternalServerError, err)
 			return
 		}
 	}
+	if !gppHTTPAuthorizeRoute(app, state, classAnnotations, methodAnnotations, ctx) { return }
 	wsHandler := gppwebsocket.Handler(func(connection *gppwebsocket.Conn) {
 		defer connection.Close()
 		ctx.Request = connection.Request()
@@ -955,6 +1298,16 @@ func gppHasAnnotation(annotations GppAnnotations, name string) bool {
 	return false
 }
 
+func gppHTTPRouteCacheControl(classAnnotations GppAnnotations, methodAnnotations GppAnnotations) string {
+	if arguments := gppAnnotationArgs(methodAnnotations, "gpp.http.CacheControl"); len(arguments) > 0 {
+		return fmt.Sprint(arguments[0])
+	}
+	if arguments := gppAnnotationArgs(classAnnotations, "gpp.http.CacheControl"); len(arguments) > 0 {
+		return fmt.Sprint(arguments[0])
+	}
+	return ""
+}
+
 type gppHTTPMount struct {
 	Router    any
 	Addresses []string
@@ -1026,10 +1379,16 @@ func gppRegisterRoutes(mux *stdhttp.ServeMux, router any, app GppServer, descrip
 	if descriptor == nil {
 		return nil
 	}
+	if err := gppHTTPValidateRateLimitAnnotations(descriptor.Annotations); err != nil {
+		return fmt.Errorf("http: invalid rate limit on %s: %w", descriptor.Name, err)
+	}
 	rootHandlers := map[string]func(stdhttp.ResponseWriter, *stdhttp.Request){}
 	routeHandlers := map[string]map[string]func(stdhttp.ResponseWriter, *stdhttp.Request){}
 	for _, method := range descriptor.Methods {
 		methodName := method.Name
+		if err := gppHTTPValidateRateLimitAnnotations(method.Annotations); err != nil {
+			return fmt.Errorf("http: invalid rate limit on %s.%s: %w", descriptor.Name, methodName, err)
+		}
 		register := func(routePath string, httpMethod string, websocketRoute bool) error {
 			handlerMethod := reflect.ValueOf(router).MethodByName(methodName)
 			if websocketRoute {
@@ -1047,10 +1406,10 @@ func gppRegisterRoutes(mux *stdhttp.ServeMux, router any, app GppServer, descrip
 					return
 				}
 				if websocketRoute {
-					gppWebSocketRouteHandler(router, app, methodName, w, r)
+					gppWebSocketRouteHandler(router, app, methodName, descriptor.Annotations, method.Annotations, w, r)
 					return
 				}
-				gppRouteHandler(router, app, methodName, method, w, r)
+				gppRouteHandler(router, app, methodName, method, descriptor.Annotations, w, r)
 			}
 			if path == "/" {
 				if rootHandlers[httpMethod] != nil {
@@ -1236,14 +1595,17 @@ class Server {
 	Logger *log.Logger
 	// CombinedLogFormat writes access lines in Apache/Nginx Combined Log Format; false uses compact key-value lines.
 	CombinedLogFormat bool
-	// Templates is the html/template set used by Context.HTML. Parse named views into it before serving.
-	Templates *htmltemplate.Template
-	// TemplateFiles are parsed on every request so edits appear without restarting the server. Use Templates to reuse a pre-parsed set.
+	// BaseURL optionally sets the canonical public origin used to generate absolute links.
+	BaseURL string
+	// Template is the html/template set used by Context.HTML. Parse named views into it before serving.
+	Template *htmltemplate.Template
+	// TemplateFiles are parsed on every request so edits appear without restarting the server. Use Template to reuse a pre-parsed set.
 	TemplateFiles []string
 	PublicDir string
 	DirListing bool
 	PublicCacheControl string
 	mounts []gppHTTPMount
+	accounts gppHTTPAccountsService
 	shutdownSetup *sync.Once
 	shutdownLifecycle *sync.Once
 	shutdownResult error
@@ -1279,6 +1641,15 @@ class Server {
 			routerPointer := reflect.New(routerValue.Type())
 			routerPointer.Elem().Set(routerValue)
 			router = routerPointer.Interface()
+		}
+		if accounts, ok := router.(gppHTTPAccountsService); ok {
+			if this.accounts != nil {
+				return fmt.Errorf("http: only one Accounts service can be mounted on a server")
+			}
+			if len(addresses) != 1 {
+				return fmt.Errorf("http: Accounts must be mounted at exactly one address")
+			}
+			this.accounts = accounts
 		}
 		this.mounts = append(this.mounts, gppHTTPMount{
 			Router: router,
@@ -1328,6 +1699,10 @@ class Server {
 		return nil
 	}
 
+	func _accountsService() any @{std.Hook} {
+		return this.accounts
+	}
+
 	func _afterRequest(ctx *Context) error @{std.Hook} {
 		return nil
 	}
@@ -1338,81 +1713,106 @@ class Server {
 
 	func _oauthError(ctx *Context, provider string, err error) @{std.Hook} {}
 
-	func _errorTemplate() string @{std.Hook} {
-		return gppDefaultErrorTemplate
-	}
-
 	func _error(ctx *Context, code int, cause error) error @{std.Hook} {
 		data := gppHTTPErrorData{
 			Code: code,
 			Message: stdhttp.StatusText(code),
 			Path: ctx.Request.URL.Path,
 		}
-		app := gppHTTPServerObject(this)
-		if err := ctx.HTML(code, data, gppErrorTemplate(app)); err != nil {
+		var err error
+		if gppHTTPHasErrorTemplate(ctx) {
+			err = ctx.HTML(code, data, "error")
+		} else {
+			templates := ctx.Templates
+			ctx.Templates = nil
+			err = ctx.HTML(code, data, gppDefaultErrorTemplate)
+			ctx.Templates = templates
+		}
+		if err != nil {
 			gppWriteMinimalError(ctx)
 			return err
 		}
 		return nil
 	}
 
-	// Listen starts the server on the selected TCP port; port 0 asks the OS to choose one.
-	func Listen(port int = 0) error {
-		app := gppHTTPServerObject(this)
-		descriptor := gppRuntimeClass(app)
-		network := "tcp"
-		address := ":" + fmt.Sprint(port)
-		if args := gppAnnotationArgs(descriptor.Annotations, "gpp.http.Unix"); len(args) > 0 {
-			network = "unix"
-			address = fmt.Sprint(args[0])
+	// Listen binds the configured TCP or Unix listeners and runs the server.
+	func Listen(port int = 0, certFile string = "", keyFile string = "", ips []string = nil, unix string = "") error {
+		secure := certFile != "" || keyFile != ""
+		if secure && (certFile == "" || keyFile == "") {
+			return fmt.Errorf("http: HTTPS requires both certFile and keyFile")
 		}
-		if network == "unix" && port != 0 {
-			return fmt.Errorf("http: cannot pass a port when using a Unix socket")
+		if secure {
+			_, err := tls.LoadX509KeyPair(certFile, keyFile)
+			if err != nil { return fmt.Errorf("http: load HTTPS certificate: %w", err) }
 		}
-		if network == "tcp" {
-			if args := gppAnnotationArgs(descriptor.Annotations, "gpp.http.IP"); len(args) > 0 {
-				address = fmt.Sprint(args[0]) + address[strings.Index(address, ":"):]
-			}
-		}
-		listener, err := net.Listen(network, address)
-		if err != nil {
-			return err
-		}
-		return this.Serve(listener)
+		if secure && unix != "" { return fmt.Errorf("http: HTTPS requires TCP listeners") }
+		listeners, err := gppHTTPListen(port, ips, unix)
+		if err != nil { return err }
+		return this.serve(listeners, secure, certFile, keyFile)
 	}
 
 	// Serve runs the application using an existing listener.
 	func Serve(listener net.Listener) error {
+		return this.serve([]net.Listener{listener}, false, "", "")
+	}
+
+	// ServeTLS runs the application on an existing TLS listener.
+	func ServeTLS(listener net.Listener) error {
+		return this.serve([]net.Listener{listener}, true, "", "")
+	}
+
+	func serve(listeners []net.Listener, secure bool, certFile string, keyFile string) error {
+		if len(listeners) == 0 { return fmt.Errorf("http: no listeners configured") }
+		if baseURL := strings.TrimSpace(this.BaseURL); baseURL != "" {
+			parsed, err := url.Parse(baseURL)
+			if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+				gppHTTPCloseListeners(listeners)
+				return fmt.Errorf("http: BaseURL must be an absolute http or https URL without credentials, query, or fragment")
+			}
+		}
 		app := gppHTTPServerObject(this)
 		if err := gppHTTPValidateTemplateConfig(app); err != nil {
-			_ = listener.Close()
+			gppHTTPCloseListeners(listeners)
 			return err
 		}
 		if gppHTTPIsProduction() && len(gppHTTPTemplateFiles(app)) > 0 {
 			if _, err := gppHTTPTemplatesForRequest(app); err != nil {
-				_ = listener.Close()
+				gppHTTPCloseListeners(listeners)
 				return err
 			}
 		}
+		listener := listeners[0]
 		descriptor := gppRuntimeClass(app)
 		mux := stdhttp.NewServeMux()
 		prefix := ""
 		if args := gppAnnotationArgs(descriptor.Annotations, "gpp.http.Prefix"); len(args) > 0 {
 			prefix = fmt.Sprint(args[0])
 		}
+		if this.accounts == nil && gppHTTPDescriptorRequiresAuth(descriptor) {
+			gppHTTPCloseListeners(listeners)
+			return fmt.Errorf("http: routes use http.Auth but no gpp/exp/http.Accounts service is mounted")
+		}
+		if this.accounts == nil {
+			for _, mount := range this.mounts {
+				if gppHTTPDescriptorRequiresAuth(gppRuntimeClass(mount.Router)) {
+					gppHTTPCloseListeners(listeners)
+					return fmt.Errorf("http: mounted routes use http.Auth but no gpp/exp/http.Accounts service is mounted")
+				}
+			}
+		}
 		oauthEngine, oauthErr := gppOAuthNewEngine(descriptor)
 		if oauthErr != nil {
-			_ = listener.Close()
+			gppHTTPCloseListeners(listeners)
 			return oauthErr
 		}
 		if err := gppRegisterRoutes(mux, app, app, descriptor, prefix, "", true); err != nil {
-			_ = listener.Close()
+			gppHTTPCloseListeners(listeners)
 			return err
 		}
 		for _, mount := range this.mounts {
 			mountDescriptor := gppRuntimeClass(mount.Router)
 			if mountDescriptor == nil {
-				_ = listener.Close()
+				gppHTTPCloseListeners(listeners)
 				return fmt.Errorf("http: mounted router has no GPP class metadata")
 			}
 			routerPrefix := ""
@@ -1422,56 +1822,79 @@ class Server {
 			for _, address := range mount.Addresses {
 				host, mountPath, err := gppParseMountAddress(address)
 				if err != nil {
-					_ = listener.Close()
+					gppHTTPCloseListeners(listeners)
 					return err
 				}
 				mountPrefix := gppJoinHTTPPath(gppJoinHTTPPath(prefix, mountPath), routerPrefix)
+				if accounts, isAccounts := mount.Router.(gppHTTPAccountsService); isAccounts {
+					accounts.GppProtected_setMountPath(mountPrefix)
+				}
 				if err := gppRegisterRoutes(mux, mount.Router, app, mountDescriptor, mountPrefix, host, false); err != nil {
-					_ = listener.Close()
+					gppHTTPCloseListeners(listeners)
 					return err
 				}
 				if blog, isBlog := mount.Router.(*Blog); isBlog {
 					if err := gppHTTPBlogRegister(mux, blog, mountPrefix, host); err != nil {
-						_ = listener.Close()
+						gppHTTPCloseListeners(listeners)
 						return err
 					}
 				}
 			}
 		}
 		if err := gppRegisterOAuthRoutes(mux, app, descriptor, prefix, oauthEngine); err != nil {
-			_ = listener.Close()
+			gppHTTPCloseListeners(listeners)
 			return err
 		}
-		if err := gppRegisterOpenAPIRoutes(mux, app, descriptor, prefix); err != nil {
-			_ = listener.Close()
+		if err := gppRegisterOpenAPIRoutes(mux, app, descriptor, prefix, this.mounts); err != nil {
+			gppHTTPCloseListeners(listeners)
 			return err
 		}
 		this.HTTPServer = &stdhttp.Server{Handler: gppDispatchRequests(app, mux), Addr: listener.Addr().String()}
+		if certFile != "" { this.HTTPServer.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12} }
 		app.GppProtected_setupShutdownHandler()
 		if err := app.GppProtected_beforeListen(); err != nil {
-			_ = listener.Close()
+			gppHTTPCloseListeners(listeners)
 			return err
 		}
-		ready := make(chan bool)
-		done := make(chan error, 1)
-		go gppServe(this.HTTPServer, listener, ready, done)
-		<-ready
+		ready := make(chan bool, len(listeners))
+		done := make(chan error, len(listeners))
+		for _, listener := range listeners {
+			if certFile != "" {
+				go gppServeTLS(this.HTTPServer, listener, certFile, keyFile, ready, done)
+			} else {
+				go gppServe(this.HTTPServer, listener, ready, done)
+			}
+		}
+		readyCount := 0
+		for readyCount < len(listeners) {
+			select {
+			case <-ready:
+				readyCount++
+			case serveErr := <-done:
+				gppHTTPCloseListeners(listeners)
+				_ = this.HTTPServer.Close()
+				for index := 1; index < len(listeners); index++ { <-done }
+				return serveErr
+			}
+		}
 		if err := app.GppProtected_afterListen(); err != nil {
 			_ = app.Shutdown(context.Background())
-			<-done
+			for range listeners { <-done }
 			return err
 		}
-		listenerURL := gppHTTPListenerURL(listener.Addr())
+		listenerURLs := []string{}
+		for _, listener := range listeners { listenerURLs = append(listenerURLs, gppHTTPListenerURL(listener.Addr(), secure)) }
+		listenerSummary := strings.Join(listenerURLs, ", ")
 		if logger := gppHTTPLogger(app); logger != nil {
 			if name := strings.TrimSpace(this.Name); name != "" {
-				logger.Printf("%s listening on %s", name, listenerURL)
+				logger.Printf("%s listening on %s", name, listenerSummary)
 			} else {
-				logger.Printf("gpp/http: listening on %s", listenerURL)
+				logger.Printf("gpp/http: listening on %s", listenerSummary)
 			}
 		} else if name := strings.TrimSpace(this.Name); name != "" {
-			fmt.Printf("%s listening on %s\n", name, listenerURL)
+			fmt.Printf("%s listening on %s\n", name, listenerSummary)
 		} else {
-			fmt.Printf("gpp/http: listening on %s\n", listenerURL)
+			fmt.Printf("gpp/http: listening on %s\n", listenerSummary)
 		}
 		if len(tpl.ManagedSourcePaths()) > 0 {
 			this.templateWatchStop = make(chan struct{})
@@ -1480,6 +1903,8 @@ class Server {
 			go gppWatchTemplates(this.templateWatchStop, this.templateWatchDone, gppHTTPLogger(app))
 		}
 		serveErr := <-done
+		if serveErr != stdhttp.ErrServerClosed { _ = this.HTTPServer.Close() }
+		for index := 1; index < len(listeners); index++ { <-done }
 		this.stopTemplateWatcher()
 		if serveErr == stdhttp.ErrServerClosed {
 			return nil

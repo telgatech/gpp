@@ -1,0 +1,803 @@
+import (
+    "crypto/pbkdf2"
+    "crypto/sha256"
+    "database/sql"
+    "encoding/base64"
+    "encoding/hex"
+    "fmt"
+    htmltemplate "html/template"
+    "net/http/httptest"
+    stdhttp "net/http"
+    "strings"
+    "testing"
+    "time"
+    exphttp "gpp/exp/http"
+    http "gpp/http"
+    "gpp/test"
+    _ "modernc.org/sqlite"
+)
+
+class AccountsTestService : exphttp.Accounts {
+    Messages []string
+
+    func init(
+        db *sql.DB,
+        signupTypes []string = []string{"person"},
+        jwtKey string = "",
+        emailOTP bool = false,
+        allowEmailChange bool = false,
+        totp bool = false,
+        requireTwoFactor bool = false,
+        otpKey string = "",
+    ) {
+        super(db: db,
+            signupTypes: signupTypes,
+            jwtKey: jwtKey,
+            emailOTP: emailOTP,
+            allowEmailChange: allowEmailChange,
+            totp: totp,
+            requireTwoFactor: requireTwoFactor,
+            otpKey: otpKey,
+        )
+    }
+
+    func _notify(email string, action string, data map[string]any) error {
+        this.Messages = append(this.Messages, email + "|" + action + "|" + fmt.Sprint(data))
+        return nil
+    }
+}
+
+func accountsTestDB(t *testing.T) *sql.DB {
+    db := sql.Open("sqlite", ":memory:")
+    db.SetMaxOpenConns(1)
+    t.Cleanup(func() { db.Close() })
+    return db
+}
+
+func accountsTestHash(value string) string {
+    digest := sha256.Sum256([]byte(value))
+    return hex.EncodeToString(digest[:])
+}
+
+func accountsTestPasswordHash(password string) string {
+    salt := []byte("0123456789abcdef")
+    derived, _ := pbkdf2.Key(sha256.New, password, salt, 600000, 32)
+    return "pbkdf2-sha256$600000$" + base64.RawURLEncoding.EncodeToString(salt) + "$" + base64.RawURLEncoding.EncodeToString(derived)
+}
+
+class AccountsSessionTest : test.Suite {
+    func WrongSignInOTPKeepsTheStyledCodeFormOpen() {
+        db := accountsTestDB(this.T)
+        key := "01234567890123456789012345678901"
+        accounts := AccountsTestService(db: db, emailOTP: true, otpKey: key)
+        _, err := db.Exec("INSERT INTO accounts (id,email,password_hash,signup_type,verified,created_at) VALUES ('otp-account','otp@example.com',$1,'person',1,1)", accountsTestPasswordHash("correct horse battery"))
+        this.Equal(nil, err)
+        _, err = db.Exec("INSERT INTO account_two_factor (account_id,email_enabled) VALUES ('otp-account',1)")
+        this.Equal(nil, err)
+
+        request := httptest.NewRequest("POST", "http://localhost:8080/account/signin", strings.NewReader("email=otp%40example.com&password=correct+horse+battery&csrf=csrf-secret"))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.Header.Set("Accept", "text/html")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response := httptest.NewRecorder()
+        ctx := &http.Context{Request: request, Response: response}
+        err = accounts.SignIn(ctx)
+        this.Equal(nil, err)
+        this.Equal(303, response.Code)
+        challengeCookie := response.Result().Cookies()[0]
+
+        request = httptest.NewRequest("POST", "http://localhost:8080/account/signin/otp", strings.NewReader("code=wrong&csrf=csrf-secret"))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.Header.Set("Accept", "text/html")
+        request.AddCookie(challengeCookie)
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response}
+        err = accounts.VerifySignInOTP(ctx)
+        this.Equal(nil, err)
+        this.Equal(200, response.Code)
+        this.True(strings.Contains(response.Body.String(), `<form method="post" action="/account/signin/otp">`))
+        this.True(strings.Contains(response.Body.String(), `class="gpp-toast" data-kind="error"`))
+        this.True(strings.Contains(response.Body.String(), "Invalid or expired one-time code. Try again."))
+        this.True(strings.Contains(response.Body.String(), `name="code"`))
+        this.Equal(1, len(accounts.Messages))
+    }
+
+    func TOTPSetupPageIncludesLocalQRCodeAndManualKey() {
+        db := accountsTestDB(this.T)
+        key := "01234567890123456789012345678901"
+        accounts := AccountsTestService(db: db, totp: true, otpKey: key)
+        _, err := db.Exec("INSERT INTO accounts (id,email,password_hash,signup_type,verified,created_at) VALUES ('totp-account','totp@example.com',$1,'person',1,1)", accountsTestPasswordHash("correct horse battery"))
+        this.Equal(nil, err)
+
+        body := "email=totp%40example.com&password=correct+horse+battery&csrf=csrf-secret"
+        request := httptest.NewRequest("POST", "http://localhost:8080/account/signin", strings.NewReader(body))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response := httptest.NewRecorder()
+        ctx := &http.Context{Request: request, Response: response}
+        err = accounts.SignIn(ctx)
+        this.Equal(nil, err)
+        sessionCookie := response.Result().Cookies()[0]
+
+        request = httptest.NewRequest("POST", "http://localhost:8080/account/2fa/totp/start", strings.NewReader("csrf=csrf-secret"))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.Header.Set("Accept", "text/html")
+        request.AddCookie(sessionCookie)
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response, Account: &http.Account{ID: "totp-account", Email: "totp@example.com", Verified: true}, Session: &http.Session{CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}}
+        err = accounts.BeginTOTPEnrollment(ctx)
+        this.Equal(nil, err)
+        this.Equal(303, response.Code)
+        this.Equal("/account/2fa/totp", response.Header().Get("Location"))
+
+        request = httptest.NewRequest("GET", "http://localhost:8080/account/2fa", nil)
+        request.Header.Set("Accept", "text/html")
+        request.AddCookie(sessionCookie)
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response, Account: &http.Account{ID: "totp-account", Email: "totp@example.com", Verified: true}, Session: &http.Session{CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}}
+        err = accounts.TwoFactorPage(ctx)
+        this.Equal(nil, err)
+        this.False(strings.Contains(response.Body.String(), `<img class="totp-qr"`))
+        this.True(strings.Contains(response.Body.String(), `href="/account/2fa/totp"`))
+
+        request = httptest.NewRequest("GET", "http://localhost:8080/account/2fa/totp", nil)
+        request.Header.Set("Accept", "text/html")
+        request.AddCookie(sessionCookie)
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response, Account: &http.Account{ID: "totp-account", Email: "totp@example.com", Verified: true}, Session: &http.Session{CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}}
+        err = accounts.TOTPSettingsPage(ctx)
+        this.Equal(nil, err)
+        this.Equal(200, response.Code)
+        this.True(strings.Contains(response.Body.String(), `<img class="totp-qr" src="data:image/png;base64,`))
+        this.True(strings.Contains(response.Body.String(), "Can't scan the code?"))
+        this.True(strings.Contains(response.Body.String(), "Authenticator code"))
+    }
+
+    func RequiredTwoFactorSignInOpensSetupForm() {
+        db := accountsTestDB(this.T)
+        key := "01234567890123456789012345678901"
+        accounts := AccountsTestService(db: db, emailOTP: true, totp: true, requireTwoFactor: true, otpKey: key)
+        _, err := db.Exec("INSERT INTO accounts (id,email,password_hash,signup_type,verified,created_at) VALUES ('setup-account','setup@example.com',$1,'person',1,1)", accountsTestPasswordHash("correct horse battery"))
+        this.Equal(nil, err)
+
+        body := "email=setup%40example.com&password=correct+horse+battery&csrf=csrf-secret"
+        request := httptest.NewRequest("POST", "http://localhost:8080/account/signin", strings.NewReader(body))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.Header.Set("Accept", "text/html")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response := httptest.NewRecorder()
+        ctx := &http.Context{Request: request, Response: response}
+        err = accounts.SignIn(ctx)
+        this.Equal(nil, err)
+        this.Equal(303, response.Code)
+        this.Equal("/account/2fa", response.Header().Get("Location"))
+
+        sessionCookie := response.Result().Cookies()[0]
+        request = httptest.NewRequest("GET", "http://localhost:8080/account/2fa", nil)
+        request.Header.Set("Accept", "text/html")
+        request.AddCookie(sessionCookie)
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response}
+        err = accounts.TwoFactorPage(ctx)
+        this.Equal(nil, err)
+        this.Equal(200, response.Code)
+        this.True(strings.Contains(response.Body.String(), "Enable email OTP"))
+        this.True(strings.Contains(response.Body.String(), "Set up authenticator"))
+        this.True(strings.Contains(response.Body.String(), `action="/account/2fa/email/enable"`))
+        this.False(strings.Contains(response.Body.String(), `href="/account/2fa/email"`))
+        this.False(strings.Contains(response.Body.String(), `<img class="totp-qr"`))
+        this.False(strings.Contains(response.Body.String(), "EmailOTPAvailable"))
+        this.False(strings.Contains(response.Body.String(), `autocomplete="current-password"`))
+
+        request = httptest.NewRequest("POST", "http://localhost:8080/account/2fa/email/enable", strings.NewReader("csrf=csrf-secret"))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.Header.Set("Accept", "text/html")
+        request.AddCookie(sessionCookie)
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response, Account: &http.Account{ID: "setup-account", Email: "setup@example.com", Verified: true}, Session: &http.Session{CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}}
+        err = accounts.EnableEmailOTP(ctx)
+        this.Equal(nil, err)
+        this.Equal(200, response.Code)
+        this.True(strings.Contains(response.Body.String(), "Email OTP is enabled."))
+        this.True(strings.Contains(response.Body.String(), "Save your recovery codes"))
+        this.False(strings.Contains(response.Body.String(), "Send a code to disable"))
+        this.False(strings.Contains(response.Body.String(), "Set up authenticator"))
+        this.False(strings.Contains(response.Body.String(), `"Enabled"`))
+
+        _, err = db.Exec("UPDATE account_two_factor SET pending_totp_secret='pending' WHERE account_id='setup-account'")
+        this.Equal(nil, err)
+
+        request = httptest.NewRequest("GET", "http://localhost:8080/account/2fa", nil)
+        request.Header.Set("Accept", "text/html")
+        request.AddCookie(sessionCookie)
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response}
+        err = accounts.TwoFactorPage(ctx)
+        this.Equal(nil, err)
+        this.True(strings.Contains(response.Body.String(), "Codes will be sent to setup@example.com"))
+        this.Equal(0, strings.Count(response.Body.String(), "Manage email OTP"))
+        this.True(strings.Contains(response.Body.String(), ">Continue setup</a>"))
+        this.False(strings.Contains(response.Body.String(), ">Set up authenticator</a>"))
+        this.True(strings.Contains(response.Body.String(), `<button class="button secondary" type="button" disabled aria-disabled="true">Disable email OTP</button>`))
+        this.False(strings.Contains(response.Body.String(), `name="code"`))
+        this.True(strings.Contains(response.Body.String(), "10 available"))
+        _, err = db.Exec("UPDATE account_two_factor SET totp_secret='enabled',pending_totp_secret='' WHERE account_id='setup-account'")
+        this.Equal(nil, err)
+        request = httptest.NewRequest("GET", "http://localhost:8080/account/2fa", nil)
+        request.Header.Set("Accept", "text/html")
+        request.AddCookie(sessionCookie)
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response, Account: &http.Account{ID: "setup-account", Email: "setup@example.com", Verified: true}, Session: &http.Session{CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}}
+        err = accounts.TwoFactorPage(ctx)
+        this.Equal(nil, err)
+        this.True(strings.Contains(response.Body.String(), `action="/account/2fa/email/disable/request"`))
+
+        request = httptest.NewRequest("POST", "http://localhost:8080/account/2fa/email/disable/request", strings.NewReader("csrf=csrf-secret"))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.Header.Set("Accept", "text/html")
+        request.AddCookie(sessionCookie)
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response, Account: &http.Account{ID: "setup-account", Email: "setup@example.com", Verified: true}, Session: &http.Session{CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}}
+        err = accounts.DisableEmailOTPRequest(ctx)
+        this.Equal(nil, err)
+        this.Equal(200, response.Code)
+        this.True(strings.Contains(response.Body.String(), "<h1>Disable email OTP</h1>"))
+        this.True(strings.Contains(response.Body.String(), "confirmation code to setup@example.com"))
+        this.Equal(1, strings.Count(response.Body.String(), `name="code"`))
+        this.False(strings.Contains(response.Body.String(), "Send a code to disable"))
+    }
+
+    func JWTKeyEnablesBearerSignInWithAccountsDefaults() {
+        db := accountsTestDB(this.T)
+        key := "01234567890123456789012345678901"
+        accounts := AccountsTestService(db: db, jwtKey: key)
+        _, err := db.Exec("INSERT INTO accounts (id,email,password_hash,signup_type,verified,created_at) VALUES ('jwt-account','jwt@example.com',$1,'person',1,1)", accountsTestPasswordHash("correct horse battery"))
+        this.Equal(nil, err)
+
+        body := `{"email":"jwt@example.com","password":"correct horse battery"}`
+        request := httptest.NewRequest("POST", "/account/jwt", strings.NewReader(body))
+        request.Header.Set("Content-Type", "application/json")
+        response := httptest.NewRecorder()
+        ctx := &http.Context{Request: request, Response: response}
+        err = accounts.JWTSignIn(ctx)
+        this.Equal(nil, err)
+        this.Equal(200, response.Code)
+        this.True(strings.Contains(response.Body.String(), `"AccessToken"`))
+        this.True(strings.Contains(response.Body.String(), `"RefreshToken"`))
+        this.True(strings.Contains(response.Body.String(), `"ExpiresIn":900`))
+    }
+
+    func SignupShowsAnErrorToastForAnExistingEmail() {
+        db := accountsTestDB(this.T)
+        accounts := AccountsTestService(db: db)
+        _, err := db.Exec("INSERT INTO accounts (id,email,password_hash,signup_type,verified,created_at) VALUES ('existing','taken@example.com','unused','person',0,1)")
+        this.Equal(nil, err)
+
+        body := "type=person&email=taken%40example.com&password=correct+horse+battery&csrf=csrf-secret"
+        request := httptest.NewRequest("POST", "http://localhost:8080/account/signup", strings.NewReader(body))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response := httptest.NewRecorder()
+        ctx := &http.Context{Request: request, Response: response}
+        err = accounts.SignUp(ctx)
+        this.Equal(nil, err)
+        this.Equal(200, response.Code)
+        this.True(strings.Contains(response.Body.String(), "An account with this email already exists."))
+        this.True(strings.Contains(response.Body.String(), `class="gpp-toast" data-kind="error"`))
+        this.False(strings.Contains(response.Body.String(), `class="message"`))
+        this.False(strings.Contains(response.Body.String(), "Account type:"))
+        this.True(strings.Contains(response.Body.String(), "value=\"taken@example.com\""))
+        this.Equal(0, len(accounts.Messages))
+    }
+
+    func SignInGuidesUnverifiedAccountsToResendVerification() {
+        db := accountsTestDB(this.T)
+        accounts := AccountsTestService(db: db)
+        _, err := db.Exec("INSERT INTO accounts (id,email,password_hash,signup_type,verified,created_at) VALUES ('waiting','waiting@example.com',$1,'person',0,1)", accountsTestPasswordHash("correct horse battery"))
+        this.Equal(nil, err)
+
+        body := "email=waiting%40example.com&password=correct+horse+battery&csrf=csrf-secret"
+        request := httptest.NewRequest("POST", "http://localhost:8080/account/signin", strings.NewReader(body))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response := httptest.NewRecorder()
+        ctx := &http.Context{Request: request, Response: response}
+        err = accounts.SignIn(ctx)
+        this.Equal(nil, err)
+        this.Equal(303, response.Code)
+        this.True(strings.Contains(response.Header().Get("Location"), "/account/verify?email=waiting%40example.com&notice=unverified"))
+
+        request = httptest.NewRequest("GET", "http://localhost:8080/account/verify?email=waiting%40example.com&notice=unverified", nil)
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response}
+        err = accounts.VerifyPage(ctx)
+        this.Equal(nil, err)
+        this.Equal(200, response.Code)
+        this.Equal(1, strings.Count(response.Body.String(), "The account for waiting@example.com still needs email verification."))
+        this.True(strings.Contains(response.Body.String(), "Didn't receive a link? Send it again below."))
+        this.True(strings.Contains(response.Body.String(), "Resend verification email"))
+        this.True(strings.Contains(response.Body.String(), "value=\"waiting@example.com\""))
+        this.False(strings.Contains(response.Body.String(), "autocomplete=\"email\""))
+
+        request = httptest.NewRequest("POST", "http://localhost:8080/account/verify?notice=unverified&email=waiting%40example.com", strings.NewReader("email=waiting%40example.com&csrf=csrf-secret"))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response}
+        err = accounts.Verify(ctx)
+        this.Equal(nil, err)
+        this.Equal(303, response.Code)
+        this.Equal(1, len(accounts.Messages))
+        this.True(strings.Contains(accounts.Messages[0], "http://localhost:8080/account/verify?token="))
+        this.True(strings.Contains(response.Header().Get("Location"), "?notice=resent&email=waiting%40example.com"))
+        cookies := response.Result().Cookies()
+        this.Equal(1, len(cookies))
+        this.Equal("gpp_flash_success", cookies[0].Name)
+        this.True(strings.Contains(cookies[0].Value, "Verification+email+sent"))
+
+        request = httptest.NewRequest("GET", "http://localhost:8080"+response.Header().Get("Location"), nil)
+        request.AddCookie(cookies[0])
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response}
+        err = accounts.VerifyPage(ctx)
+        this.Equal(nil, err)
+        this.Equal(200, response.Code)
+        this.Equal(0, strings.Count(response.Body.String(), "The account for waiting@example.com still needs email verification."))
+        this.True(strings.Contains(response.Body.String(), "gpp-toast-region"))
+        this.True(strings.Contains(response.Body.String(), "Resend verification email"))
+
+        request = httptest.NewRequest("POST", "http://localhost:8080/account/signin", strings.NewReader("email=waiting%40example.com&password=wrong-password&csrf=csrf-secret"))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response}
+        err = accounts.SignIn(ctx)
+        this.Equal(nil, err)
+        this.Equal(200, response.Code)
+        this.True(strings.Contains(response.Body.String(), "Email or password is incorrect."))
+        this.False(strings.Contains(response.Body.String(), "Resend verification email"))
+    }
+
+    func UsesRequestOriginForEmailLinksWhenBaseURLIsOmitted() {
+        db := accountsTestDB(this.T)
+        accounts := AccountsTestService(db: db)
+        body := "type=person&email=dynamic%40example.com&password=correct+horse+battery&csrf=csrf-secret"
+        request := httptest.NewRequest("POST", "http://localhost:49152/account/signup", strings.NewReader(body))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response := httptest.NewRecorder()
+        ctx := &http.Context{Request: request, Response: response}
+        err := accounts.SignUp(ctx)
+        this.Equal(nil, err)
+        this.Equal(303, response.Code)
+        this.Equal("/account/verify?notice=signup&email=dynamic%40example.com", response.Header().Get("Location"))
+        this.Equal(2, len(accounts.Messages))
+        this.True(strings.Contains(accounts.Messages[0], "http://localhost:49152/account/verify?token="))
+
+        request = httptest.NewRequest("GET", "http://localhost:49152"+response.Header().Get("Location"), nil)
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response}
+        err = accounts.VerifyPage(ctx)
+        this.Equal(nil, err)
+        this.Equal(200, response.Code)
+        this.True(strings.Contains(response.Body.String(), "We sent a verification link to dynamic@example.com. Check your inbox."))
+        this.True(strings.Contains(response.Body.String(), "Resend verification email"))
+
+        body = "type=person&email=secure%40example.com&password=correct+horse+battery&csrf=csrf-secret"
+        request = httptest.NewRequest("POST", "https://localhost:49153/account/signup", strings.NewReader(body))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response}
+        err = accounts.SignUp(ctx)
+        this.Equal(nil, err)
+        this.Equal(303, response.Code)
+        this.Equal("/account/verify?notice=signup&email=secure%40example.com", response.Header().Get("Location"))
+        this.Equal(4, len(accounts.Messages))
+        this.True(strings.Contains(accounts.Messages[2], "https://localhost:49153/account/verify?token="))
+    }
+
+    func DeletedAccountShowsConfirmationPage() {
+        db := accountsTestDB(this.T)
+        accounts := AccountsTestService(db: db)
+        password := "correct horse battery"
+        _, err := db.Exec("INSERT INTO accounts (id,email,password_hash,signup_type,verified,created_at) VALUES ('one','one@example.com',$1,'person',1,1)", accountsTestPasswordHash(password))
+        this.Equal(nil, err)
+        sessionToken := "delete-session-secret"
+        _, err = db.Exec("INSERT INTO account_sessions (token_hash,account_id,created_at,expires_at) VALUES ($1,'one',$2,$3)", accountsTestHash(sessionToken), time.Now().Unix(), time.Now().Add(time.Hour).Unix())
+        this.Equal(nil, err)
+
+        request := httptest.NewRequest("POST", "/account/delete", strings.NewReader("csrf=csrf-secret&password=correct+horse+battery"))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_session", Value: sessionToken})
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response := httptest.NewRecorder()
+        ctx := &http.Context{Request: request, Response: response}
+        err = accounts.DeleteAccount(ctx)
+        this.Equal(nil, err)
+        this.Equal(200, response.Code)
+        this.True(strings.Contains(response.Header().Get("Content-Type"), "text/html"))
+        this.True(strings.Contains(response.Body.String(), "<h1>Account deleted</h1>"))
+        this.True(strings.Contains(response.Body.String(), "Your account has been deleted and you have been signed out."))
+        this.True(strings.Contains(response.Body.String(), "Return to home"))
+    }
+
+    func SignInAcceptsRequestOriginAndRejectsForeignOrigin() {
+        db := accountsTestDB(this.T)
+        accounts := AccountsTestService(db: db)
+        _, err := db.Exec("INSERT INTO accounts (id,email,password_hash,signup_type,verified,created_at) VALUES ('one','one@example.com',$1,'person',1,1)", accountsTestPasswordHash("correct horse battery"))
+        this.Equal(nil, err)
+
+        body := "email=one%40example.com&password=correct+horse+battery&csrf=csrf-secret"
+        request := httptest.NewRequest("POST", "https://localhost:8080/account/signin", strings.NewReader(body))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.Header.Set("Origin", "https://localhost:8080")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response := httptest.NewRecorder()
+        ctx := &http.Context{Request: request, Response: response, BaseURL: "https://accounts.example"}
+        err = accounts.SignIn(ctx)
+        this.Equal(nil, err)
+        this.Equal(303, response.Code)
+        this.Equal("/account/", response.Header().Get("Location"))
+
+        request = httptest.NewRequest("POST", "https://localhost:8080/account/signin", strings.NewReader(body))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.Header.Set("Origin", "https://attacker.example")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response, BaseURL: "https://accounts.example"}
+        err = accounts.SignIn(ctx)
+        this.Equal(nil, err)
+        this.Equal(403, response.Code)
+        this.True(strings.Contains(response.Body.String(), "invalid request origin"))
+
+        request = httptest.NewRequest("POST", "http://localhost:8080/account/signin", strings.NewReader(body))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.Header.Set("Origin", "null")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response, BaseURL: "http://localhost:8080"}
+        err = accounts.SignIn(ctx)
+        this.Equal(nil, err)
+        this.Equal(303, response.Code)
+
+        request = httptest.NewRequest("POST", "http://localhost:8080/account/signin", strings.NewReader("email=one%40example.com&password=correct+horse+battery"))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.Header.Set("Origin", "null")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response, BaseURL: "http://localhost:8080"}
+        err = accounts.SignIn(ctx)
+        this.Equal(nil, err)
+        this.Equal(403, response.Code)
+        this.True(strings.Contains(response.Body.String(), "invalid CSRF token"))
+    }
+
+    func ResetPagesBlockReferrerLeakage() {
+        db := accountsTestDB(this.T)
+        accounts := AccountsTestService(db: db, signupTypes: string["person", "business"])
+        request := httptest.NewRequest("GET", "/account/reset?token=secret-reset-token", nil)
+        response := httptest.NewRecorder()
+        ctx := &http.Context{Request: request, Response: response}
+        err := accounts.ResetPage(ctx)
+        this.Equal(nil, err)
+        this.Equal("no-referrer", response.Header().Get("Referrer-Policy"))
+    }
+
+    func ProfileRootUsesTheBuiltInAccountsPage() {
+        db := accountsTestDB(this.T)
+        accounts := AccountsTestService(db: db)
+        redirectRequest := httptest.NewRequest("GET", "/account", nil)
+        redirectResponse := httptest.NewRecorder()
+        redirectCtx := &http.Context{Request: redirectRequest, Response: redirectResponse}
+        err := accounts.ProfileRedirect(redirectCtx)
+        this.Equal(nil, err)
+        this.Equal(308, redirectResponse.Code)
+        this.Equal("/account/", redirectResponse.Header().Get("Location"))
+
+        _, err = db.Exec("INSERT INTO accounts (id,email,password_hash,signup_type,verified,created_at) VALUES ('one','one@example.com','unused','person',1,1)")
+        this.Equal(nil, err)
+        token := "profile-session-secret"
+        _, err = db.Exec("INSERT INTO account_sessions (token_hash,account_id,created_at,expires_at) VALUES ($1,'one',10,4102444800)", accountsTestHash(token))
+        this.Equal(nil, err)
+
+        request := httptest.NewRequest("GET", "/account/", nil)
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_session", Value: token})
+        response := httptest.NewRecorder()
+        ctx := &http.Context{Request: request, Response: response}
+        err = accounts.Profile(ctx)
+        this.Equal(nil, err)
+        this.Equal(200, response.Code)
+        this.True(strings.Contains(response.Body.String(), "My account"))
+        this.True(strings.Contains(response.Body.String(), "one@example.com"))
+        this.True(strings.Contains(response.Body.String(), "/account/password"))
+        this.True(strings.Contains(response.Body.String(), "/account/signout"))
+        this.False(strings.Contains(response.Body.String(), "/account/email/change"))
+
+        views := htmltemplate.New("views")
+        _, err = views.Parse(`{{define "/account/"}}Custom account profile: {{.CurrentEmail}}{{end}}`)
+        this.Equal(nil, err)
+        request = httptest.NewRequest("GET", "/account/", nil)
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_session", Value: token})
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response, Templates: views}
+        err = accounts.Profile(ctx)
+        this.Equal(nil, err)
+        this.True(strings.Contains(response.Body.String(), "Custom account profile: one@example.com"))
+    }
+
+    func EmailChangeRoutesAreDisabledByDefault() {
+        accounts := AccountsTestService(db: accountsTestDB(this.T))
+
+        request := httptest.NewRequest("GET", "/account/email/change", nil)
+        response := httptest.NewRecorder()
+        err := accounts.ChangeEmailPage(&http.Context{Request: request, Response: response})
+        this.Equal(nil, err)
+        this.Equal(404, response.Code)
+
+        request = httptest.NewRequest("POST", "/account/email/change", nil)
+        response = httptest.NewRecorder()
+        err = accounts.RequestEmailChange(&http.Context{Request: request, Response: response})
+        this.Equal(nil, err)
+        this.Equal(404, response.Code)
+
+        request = httptest.NewRequest("GET", "/account/email/confirm", nil)
+        response = httptest.NewRecorder()
+        err = accounts.ConfirmEmailChangePage(&http.Context{Request: request, Response: response})
+        this.Equal(nil, err)
+        this.Equal(404, response.Code)
+
+        request = httptest.NewRequest("POST", "/account/email/confirm", nil)
+        response = httptest.NewRecorder()
+        err = accounts.ConfirmEmailChange(&http.Context{Request: request, Response: response})
+        this.Equal(nil, err)
+        this.Equal(404, response.Code)
+    }
+
+    func ListsOnlyTheCurrentAccountsSessions() {
+        db := accountsTestDB(this.T)
+        accounts := AccountsTestService(db: db)
+        _, err := db.Exec("INSERT INTO accounts (id,email,password_hash,signup_type,verified,created_at) VALUES ('one','one@example.com','unused','person',1,1),('two','two@example.com','unused','person',1,1)")
+        this.Equal(nil, err)
+        currentToken := "current-cookie-secret"
+        otherToken := "other-cookie-secret"
+        currentHash := accountsTestHash(currentToken)
+        otherHash := accountsTestHash(otherToken)
+        _, err = db.Exec("INSERT INTO account_sessions (token_hash,account_id,created_at,expires_at) VALUES ($1,'one',10,4102444800),($2,'one',20,4102444800),('other-account','two',30,4102444800)", currentHash, otherHash)
+        this.Equal(nil, err)
+
+        request := httptest.NewRequest("GET", "/account/sessions", nil)
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_session", Value: currentToken})
+        response := httptest.NewRecorder()
+        ctx := &http.Context{Request: request, Response: response}
+        err = accounts.Sessions(ctx)
+        this.Equal(nil, err)
+        body := response.Body.String()
+        this.True(strings.Contains(body, "cookie:"+currentHash))
+        this.True(strings.Contains(body, "cookie:"+otherHash))
+        this.True(!strings.Contains(body, "other-account"))
+        this.True(strings.Contains(body, "\"current\":true"))
+        this.True(!strings.Contains(body, currentToken))
+        this.True(!strings.Contains(body, otherToken))
+    }
+
+    func RevokesOnlyAnOwnedSession() {
+        db := accountsTestDB(this.T)
+        accounts := AccountsTestService(db: db, signupTypes: string["person", "business"])
+        _, err := db.Exec("INSERT INTO accounts (id,email,password_hash,signup_type,verified,created_at) VALUES ('one','one@example.com','unused','person',1,1),('two','two@example.com','unused','person',1,1)")
+        this.Equal(nil, err)
+        token := "current-cookie-secret"
+        tokenHash := accountsTestHash(token)
+        _, err = db.Exec("INSERT INTO account_sessions (token_hash,account_id,created_at,expires_at) VALUES ($1,'one',10,4102444800),('other-account','two',10,4102444800)", tokenHash)
+        this.Equal(nil, err)
+
+        request := httptest.NewRequest("POST", "/account/sessions/revoke", strings.NewReader("id=cookie%3Aother-account&csrf=csrf-secret"))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_session", Value: token})
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response := httptest.NewRecorder()
+        ctx := &http.Context{Request: request, Response: response}
+        err = accounts.RevokeSession(ctx)
+        this.Equal(nil, err)
+        this.Equal(404, response.Code)
+        var count int
+        err = db.QueryRow("SELECT COUNT(*) FROM account_sessions").Scan(&count)
+        this.Equal(nil, err)
+        this.Equal(2, count)
+
+        request = httptest.NewRequest("POST", "/account/sessions/revoke", strings.NewReader("id=cookie%3A"+tokenHash+"&csrf=csrf-secret"))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_session", Value: token})
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response}
+        err = accounts.RevokeSession(ctx)
+        this.Equal(nil, err)
+        this.Equal(204, response.Code)
+        err = db.QueryRow("SELECT COUNT(*) FROM account_sessions").Scan(&count)
+        this.Equal(nil, err)
+        this.Equal(1, count)
+    }
+
+    func EmailChangeNeedsConfirmationAndRevokesSessions() {
+        db := accountsTestDB(this.T)
+        accounts := AccountsTestService(db: db, signupTypes: string["person", "business"], allowEmailChange: true)
+        _, err := db.Exec("INSERT INTO accounts (id,email,password_hash,signup_type,verified,created_at) VALUES ('one','old@example.com',$1,'person',1,1)", accountsTestPasswordHash("correct horse battery"))
+        this.Equal(nil, err)
+        sessionToken := "email-change-session-secret"
+        _, err = db.Exec("INSERT INTO account_sessions (token_hash,account_id,created_at,expires_at) VALUES ($1,'one',10,4102444800)", accountsTestHash(sessionToken))
+        this.Equal(nil, err)
+
+        request := httptest.NewRequest("POST", "/account/email/change", strings.NewReader("email=NEW%40example.com&password=correct+horse+battery&csrf=csrf-secret"))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_session", Value: sessionToken})
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response := httptest.NewRecorder()
+        ctx := &http.Context{Request: request, Response: response, BaseURL: "https://accounts.test"}
+        err = accounts.RequestEmailChange(ctx)
+        this.Equal(nil, err)
+        this.Equal(200, response.Code)
+        this.True(strings.Contains(response.Body.String(), "We sent a confirmation link to new@example.com. Check your inbox to confirm the new address."))
+        this.True(strings.Contains(response.Body.String(), `class="gpp-toast" data-kind="success"`))
+        this.False(strings.Contains(response.Body.String(), "If the address can be used"))
+        this.Equal(1, len(accounts.Messages))
+        this.True(strings.HasPrefix(accounts.Messages[0], "new@example.com|accounts.email-change-confirm|"))
+        this.True(strings.Contains(accounts.Messages[0], "/account/email/confirm?token="))
+        var emailAddress string
+        err = db.QueryRow("SELECT email FROM accounts WHERE id='one'").Scan(&emailAddress)
+        this.Equal(nil, err)
+        this.Equal("old@example.com", emailAddress)
+        tokenStart := strings.Index(accounts.Messages[0], "?token=")
+        this.True(tokenStart >= 0)
+        token := strings.TrimRight(strings.SplitN(accounts.Messages[0][tokenStart+len("?token="):], " ", 2)[0], "]")
+
+        request = httptest.NewRequest("GET", "/account/email/confirm?token="+token, nil)
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response}
+        err = accounts.ConfirmEmailChangePage(ctx)
+        this.Equal(nil, err)
+        this.Equal("no-referrer", response.Header().Get("Referrer-Policy"))
+        var pendingCount int
+        err = db.QueryRow("SELECT COUNT(*) FROM account_email_changes WHERE account_id='one'").Scan(&pendingCount)
+        this.Equal(nil, err)
+        this.Equal(1, pendingCount)
+
+        request = httptest.NewRequest("POST", "/account/email/confirm", strings.NewReader("token="+token+"&csrf=csrf-secret"))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response = httptest.NewRecorder()
+        ctx = &http.Context{Request: request, Response: response}
+        err = accounts.ConfirmEmailChange(ctx)
+        this.Equal(nil, err)
+        this.Equal(200, response.Code)
+        err = db.QueryRow("SELECT email FROM accounts WHERE id='one'").Scan(&emailAddress)
+        this.Equal(nil, err)
+        this.Equal("new@example.com", emailAddress)
+        var sessionCount int
+        err = db.QueryRow("SELECT COUNT(*) FROM account_sessions WHERE account_id='one'").Scan(&sessionCount)
+        this.Equal(nil, err)
+        this.Equal(0, sessionCount)
+        response = httptest.NewRecorder()
+        request = httptest.NewRequest("POST", "/account/email/confirm", strings.NewReader("token="+token+"&csrf=csrf-secret"))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        ctx = &http.Context{Request: request, Response: response}
+        err = accounts.ConfirmEmailChange(ctx)
+        this.Equal(nil, err)
+        this.Equal(400, response.Code)
+    }
+
+    func PasswordChangeChecksOldPasswordPreservesCurrentSessionAndRevokesOthers() {
+        db := accountsTestDB(this.T)
+        accounts := AccountsTestService(db: db, signupTypes: string["person", "business"])
+        originalHash := accountsTestPasswordHash("correct horse battery")
+        _, err := db.Exec("INSERT INTO accounts (id,email,password_hash,signup_type,verified,created_at) VALUES ('one','one@example.com',$1,'person',1,1)", originalHash)
+        this.Equal(nil, err)
+        currentToken := "current-password-session"
+        currentHash := accountsTestHash(currentToken)
+        _, err = db.Exec("INSERT INTO account_sessions (token_hash,account_id,created_at,expires_at) VALUES ($1,'one',10,4102444800),('other-session','one',11,4102444800)", currentHash)
+        this.Equal(nil, err)
+        _, err = db.Exec("INSERT INTO account_tokens (token_hash,account_id,purpose,expires_at) VALUES ('reset-token','one','reset',4102444800)")
+        this.Equal(nil, err)
+        _, err = db.Exec("INSERT INTO account_otp_challenges (token_hash,account_id,expires_at,created_at) VALUES ('otp-token','one',4102444800,10)")
+        this.Equal(nil, err)
+        _, err = db.Exec("INSERT INTO account_jwt_refresh_tokens (token_hash,family_id,account_id,expires_at,used_at,created_at) VALUES ('refresh-token','jwt-family','one',4102444800,0,10)")
+        this.Equal(nil, err)
+
+        mismatchRequest := httptest.NewRequest("POST", "/account/password", strings.NewReader("currentPassword=correct+horse+battery&newPassword=a+much+better+password+123&confirmPassword=different+password+123&csrf=csrf-secret"))
+        mismatchRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        mismatchRequest.AddCookie(&stdhttp.Cookie{Name: "gpp_session", Value: currentToken})
+        mismatchRequest.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        mismatchResponse := httptest.NewRecorder()
+        mismatchCtx := &http.Context{Request: mismatchRequest, Response: mismatchResponse}
+        err = accounts.ChangePassword(mismatchCtx)
+        this.Equal(nil, err)
+        this.Equal(303, mismatchResponse.Code)
+        this.Equal("/account/password", mismatchResponse.Header().Get("Location"))
+        errorCookies := mismatchResponse.Result().Cookies()
+        this.Equal(1, len(errorCookies))
+        this.Equal("gpp_flash_error", errorCookies[0].Name)
+        this.Equal("New+passwords+do+not+match.", errorCookies[0].Value)
+        var unchangedHash string
+        err = db.QueryRow("SELECT password_hash FROM accounts WHERE id='one'").Scan(&unchangedHash)
+        this.Equal(nil, err)
+        this.Equal(originalHash, unchangedHash)
+
+        request := httptest.NewRequest("POST", "/account/password", strings.NewReader("currentPassword=correct+horse+battery&newPassword=a+much+better+password+123&confirmPassword=a+much+better+password+123&csrf=csrf-secret"))
+        request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_session", Value: currentToken})
+        request.AddCookie(&stdhttp.Cookie{Name: "gpp_csrf", Value: "csrf-secret"})
+        response := httptest.NewRecorder()
+        ctx := &http.Context{Request: request, Response: response}
+        err = accounts.ChangePassword(ctx)
+        this.Equal(nil, err)
+        this.Equal(303, response.Code)
+        this.Equal("/account/password", response.Header().Get("Location"))
+        flashCookies := response.Result().Cookies()
+        this.Equal(1, len(flashCookies))
+        this.Equal("gpp_flash_success", flashCookies[0].Name)
+        this.Equal("Your+password+has+been+changed.", flashCookies[0].Value)
+
+        var storedHash string
+        err = db.QueryRow("SELECT password_hash FROM accounts WHERE id='one'").Scan(&storedHash)
+        this.Equal(nil, err)
+        this.True(storedHash != originalHash)
+        var sessionCount int
+        err = db.QueryRow("SELECT COUNT(*) FROM account_sessions WHERE account_id='one'").Scan(&sessionCount)
+        this.Equal(nil, err)
+        this.Equal(1, sessionCount)
+        var currentSessionCount int
+        err = db.QueryRow("SELECT COUNT(*) FROM account_sessions WHERE account_id='one' AND token_hash=$1", currentHash).Scan(&currentSessionCount)
+        this.Equal(nil, err)
+        this.Equal(1, currentSessionCount)
+        var remainingCount int
+        err = db.QueryRow("SELECT COUNT(*) FROM account_tokens WHERE account_id='one' AND purpose='reset'").Scan(&remainingCount)
+        this.Equal(nil, err)
+        this.Equal(0, remainingCount)
+        err = db.QueryRow("SELECT COUNT(*) FROM account_otp_challenges WHERE account_id='one'").Scan(&remainingCount)
+        this.Equal(nil, err)
+        this.Equal(0, remainingCount)
+        err = db.QueryRow("SELECT COUNT(*) FROM account_jwt_refresh_tokens WHERE account_id='one' AND used_at=0").Scan(&remainingCount)
+        this.Equal(nil, err)
+        this.Equal(0, remainingCount)
+        this.Equal(1, len(accounts.Messages))
+        this.True(strings.Contains(accounts.Messages[0], "|accounts.password-changed|"))
+    }
+
+    func LostFactorRecoveryDeniesByDefaultAndCanBeExplicitlyAuthorized() {
+        db := accountsTestDB(this.T)
+        accounts := AccountsTestService(db: db, signupTypes: string["person", "business"])
+        _, err := db.Exec("INSERT INTO accounts (id,email,password_hash,signup_type,verified,created_at) VALUES ('one','one@example.com','unused','person',1,1)")
+        this.Equal(nil, err)
+        _, err = db.Exec("INSERT INTO account_two_factor (account_id,email_enabled,totp_secret) VALUES ('one',1,'encrypted')")
+        this.Equal(nil, err)
+
+        denied := accounts.RecoverTwoFactor(nil, "one", nil)
+        this.True(denied != nil)
+        var factorCount int
+        err = db.QueryRow("SELECT COUNT(*) FROM account_two_factor WHERE account_id='one'").Scan(&factorCount)
+        this.Equal(nil, err)
+        this.Equal(1, factorCount)
+
+        approvedAccount := false
+        approve := func(ctx *http.Context, account *http.Account) error {
+            approvedAccount = account.ID == "one"
+            return nil
+        }
+        err = accounts.RecoverTwoFactor(nil, "one", approve)
+        this.Equal(nil, err)
+        this.True(approvedAccount)
+        err = db.QueryRow("SELECT COUNT(*) FROM account_two_factor WHERE account_id='one'").Scan(&factorCount)
+        this.Equal(nil, err)
+        this.Equal(0, factorCount)
+    }
+}

@@ -1,0 +1,36 @@
+import (
+	"net/http/httptest"
+	"net/url"
+	http "gpp/http"
+	"gpp/test"
+)
+
+class FlashContextTest : test.Suite {
+	func FlashSetsAShortLivedCookieForHTTPS() {
+		request := httptest.NewRequest("GET", "https://example.com/start", nil)
+		response := httptest.NewRecorder()
+		ctx := http.Context(Request: request, Response: response)
+
+		err := ctx.Flash("success", "Email sent for Ada & Bob")
+		this.Equal(nil, err)
+		cookies := response.Result().Cookies()
+		this.Equal(1, len(cookies))
+		this.Equal("gpp_flash_success", cookies[0].Name)
+		this.Equal("/", cookies[0].Path)
+		this.Equal(120, cookies[0].MaxAge)
+		this.True(cookies[0].Secure)
+		this.False(cookies[0].HttpOnly)
+		value, err := url.QueryUnescape(cookies[0].Value)
+		this.Equal(nil, err)
+		this.Equal("Email sent for Ada & Bob", value)
+	}
+
+	func FlashRejectsInvalidKeys() {
+		request := httptest.NewRequest("GET", "http://example.com/start", nil)
+		response := httptest.NewRecorder()
+		ctx := http.Context(Request: request, Response: response)
+		err := ctx.Flash("success message", "sent")
+		this.True(err != nil)
+		this.Equal(0, len(response.Result().Cookies()))
+	}
+}

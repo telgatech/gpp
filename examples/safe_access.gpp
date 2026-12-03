@@ -1,24 +1,24 @@
 import "fmt"
 
 class Person {
-    Name string
-    Manager *Person
+	Name string
+	Manager *Person
 
-    func Speak() string {
-        return "Hello " + this.Name
-    }
+	func Speak() string {
+		return "Hello " + this.Name
+	}
 }
 
 func main() {
-    var person *Person
+	var person *Person
 
-    // Safe access returns the member's zero value when person is nil.
-    fmt.Println(person?.Name)
-    fmt.Println(person?.Speak())
+	// Safe access returns the member's zero value when person is nil.
+	fmt.Println(person?.Name)
+	fmt.Println(person?.Speak())
 
-    person = &Person{Name: "Ada"}
-    fmt.Println(person?.Name)
+	person = &Person{Name: "Ada"}
+	fmt.Println(person?.Name)
 
-    var manager *Person
-    fmt.Println(manager?.Name)
+	var manager *Person
+	fmt.Println(manager?.Name)
 }

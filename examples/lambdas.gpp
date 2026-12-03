@@ -38,8 +38,8 @@ func main() {
 
 	count := 0
 	users.Any(user => {
-		count++
-		return user.Active
+			count++
+			return user.Active
 	})
 
 	fmt.Println(len(active), len(selected), len(teamActive), predicate(users[0]), Apply(2, value => value*2), count)

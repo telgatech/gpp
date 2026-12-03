@@ -65,7 +65,7 @@ class Index[K comparable, V] {
 
 // Pair demonstrates multiple type parameters on a value type.
 class Pair[A, B] {
-	First  A
+	First A
 	Second B
 
 	func Describe() string {

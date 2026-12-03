@@ -1,9 +1,9 @@
 import (
-    "fmt"
-    json "encoding/json"
+	json "encoding/json"
+	"fmt"
 )
 
 func main() {
-    payload, _ := json.Marshal(map[string]int{"answer": 42})
-    fmt.Println(string(payload))
+	payload, _ := json.Marshal(map[string]int{"answer": 42})
+	fmt.Println(string(payload))
 }

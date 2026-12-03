@@ -2,7 +2,12 @@
 
 ## 1. Overview
 
-`gpp/http.Server` may automatically expose an OpenAPI description for the server's routes.
+`gpp/http.Server` may automatically expose OpenAPI descriptions for its own routes and for mounted route groups that opt in.
+
+Place `http.OpenAPI` and `http.Swagger` on the class that owns the documented
+routes. A server class documents routes declared directly on it. A class marked
+`http.Mountable` documents only its own routes; its documentation URLs and
+OpenAPI paths include the effective mount address and route prefixes.
 
 The feature is enabled declaratively using a server annotation:
 
@@ -37,9 +42,9 @@ The OpenAPI document is the machine-readable API description.
 
 Swagger is an optional interactive UI consuming that OpenAPI document.
 
-These annotations add the OpenAPI document and Swagger UI as separate HTTP endpoints; they do not rewrite or capture application routes. The server continues to serve every declared route normally. The generated OpenAPI document currently includes only routes whose `http.RequestBody` or `http.ResponseBody` declares a JSON media type. HTML pages and other routes without a JSON contract remain available from the server but are omitted from the API document.
+These annotations add the OpenAPI document and Swagger UI as separate HTTP endpoints; they do not rewrite or capture application routes. The server continues to serve every declared route normally. Each annotated class's generated OpenAPI document includes only routes whose `http.RequestBody` or `http.ResponseBody` declares a JSON media type. HTML pages and other routes without a JSON contract remain available but are omitted from the API document.
 
-`http.Prefix` is a server-wide route prefix. It applies to application routes and to the generated OpenAPI and Swagger endpoints. Applications that serve pages at `/` and keep JSON routes and documentation under `/api` should use explicit route paths and explicit documentation paths instead of a server-wide prefix.
+`http.Prefix` on a server class applies to its routes and documentation endpoints. For a mountable class, the server prefix, mount address, and class prefix are combined and applied to its routes and documentation endpoints. Applications that serve pages at `/` and keep JSON routes and docs under `/api` can put the documentation annotations on a mountable API class and mount it at `/api`.
 
 ---
 

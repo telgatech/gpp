@@ -1,6 +1,6 @@
-# Experimental HTTP client
+# Experimental HTTP client and Accounts
 
-This specification describes the experimental `gpp/exp/http` package. The HTTP server and annotations remain in [`gpp/http`](std.http.md).
+This specification describes the experimental `gpp/exp/http` package, which contains the HTTP client and the mountable Accounts service. The HTTP server, shared request context, and annotations remain in [`gpp/http`](std.http.md).
 
 ## `gpp/exp/http`
 
@@ -14,6 +14,10 @@ return raw HTTP responses.
 `Post` accepts a content type and `io.Reader` body without requiring a response
 type. Multipart uploads stream files from paths described by `UploadFile`
 values. The client does not retry requests automatically.
+
+`Accounts` provides mountable password sign-up, sign-in, verification, password
+recovery, account deletion, sessions, and role authorization. Its detailed API
+and hook contracts are in [`std.exp.http.accounts`](std.exp.http.accounts.md).
 
 Conceptual API:
 

@@ -21,6 +21,17 @@ type gppOpenAPIRoute struct {
 	Handler string
 }
 
+type gppOpenAPISource struct {
+	Value      any
+	Descriptor *GppClass
+	Prefix     string
+}
+
+type gppOpenAPIEndpoint struct {
+	Source gppOpenAPISource
+	Route  gppOpenAPIRoute
+}
+
 var gppOpenAPIRouteAnnotations = []struct {
 	Name   string
 	Method string
@@ -44,7 +55,11 @@ func gppOpenAPIJoinPath(prefix, routePath string) string {
 	if prefix == "" {
 		return routePath
 	}
-	return strings.TrimRight(prefix, "/") + "/" + strings.TrimLeft(routePath, "/")
+	prefix = strings.TrimRight(prefix, "/")
+	if routePath == "/" {
+		return prefix
+	}
+	return prefix + "/" + strings.TrimLeft(routePath, "/")
 }
 
 func gppOpenAPIRoutes(descriptor *GppClass, prefix string) []gppOpenAPIRoute {
@@ -80,6 +95,47 @@ func gppOpenAPIRoutes(descriptor *GppClass, prefix string) []gppOpenAPIRoute {
 		return result[left].Handler < result[right].Handler
 	})
 	return result
+}
+
+func gppOpenAPISources(app any, descriptor *GppClass, prefix string, mounts []gppHTTPMount) ([]gppOpenAPISource, error) {
+	sources := []gppOpenAPISource{{Value: app, Descriptor: descriptor, Prefix: prefix}}
+	for _, mount := range mounts {
+		mountDescriptor := gppRuntimeClass(mount.Router)
+		if mountDescriptor == nil {
+			continue
+		}
+		routerPrefix := ""
+		if arguments := gppAnnotationArgs(mountDescriptor.Annotations, "gpp.http.Prefix"); len(arguments) > 0 {
+			routerPrefix = fmt.Sprint(arguments[0])
+		}
+		for _, address := range mount.Addresses {
+			_, mountPath, err := gppParseMountAddress(address)
+			if err != nil {
+				return nil, err
+			}
+			sources = append(sources, gppOpenAPISource{
+				Value: mount.Router, Descriptor: mountDescriptor,
+				Prefix: gppJoinHTTPPath(gppJoinHTTPPath(prefix, mountPath), routerPrefix),
+			})
+		}
+	}
+	return sources, nil
+}
+
+func gppOpenAPIEndpoints(sources []gppOpenAPISource) []gppOpenAPIEndpoint {
+	endpoints := []gppOpenAPIEndpoint{}
+	seen := map[string]bool{}
+	for _, source := range sources {
+		for _, route := range gppOpenAPIRoutes(source.Descriptor, source.Prefix) {
+			key := route.Method + " " + route.Path + " " + route.Handler
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			endpoints = append(endpoints, gppOpenAPIEndpoint{Source: source, Route: route})
+		}
+	}
+	return endpoints
 }
 
 func gppOpenAPIHasRoute(routes []gppOpenAPIRoute, method, path string) bool {
@@ -152,7 +208,27 @@ func gppSwaggerMountPath(path string) string {
 	return path
 }
 
-func gppRegisterOpenAPIRoutes(mux *stdhttp.ServeMux, app GppServer, descriptor *GppClass, prefix string) error {
+func gppRegisterOpenAPIRoutes(mux *stdhttp.ServeMux, app GppServer, descriptor *GppClass, prefix string, mounts []gppHTTPMount) error {
+	sources, err := gppOpenAPISources(app, descriptor, prefix, mounts)
+	if err != nil {
+		return err
+	}
+	allEndpoints := gppOpenAPIEndpoints(sources)
+	allRoutes := make([]gppOpenAPIRoute, 0, len(allEndpoints))
+	for _, endpoint := range allEndpoints {
+		allRoutes = append(allRoutes, endpoint.Route)
+	}
+	for _, source := range sources {
+		if err := gppRegisterOpenAPISource(mux, app, source, allRoutes); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func gppRegisterOpenAPISource(mux *stdhttp.ServeMux, app GppServer, source gppOpenAPISource, allRoutes []gppOpenAPIRoute) error {
+	descriptor := source.Descriptor
+	prefix := source.Prefix
 	var annotations GppAnnotations
 	if descriptor != nil { annotations = descriptor.Annotations }
 	hasOpenAPI := len(gppAnnotationArgs(annotations, "gpp.http.OpenAPI")) > 0
@@ -178,13 +254,13 @@ func gppRegisterOpenAPIRoutes(mux *stdhttp.ServeMux, app GppServer, descriptor *
 		return fmt.Errorf("http.Swagger path must start with /")
 	}
 
-	routes := gppOpenAPIRoutes(descriptor, prefix)
+	endpoints := gppOpenAPIEndpoints([]gppOpenAPISource{source})
 	openAPIPath = gppOpenAPIJoinPath(prefix, openAPIPath)
 	swaggerPath = gppSwaggerMountPath(gppOpenAPIJoinPath(prefix, swaggerPath))
-	if hasOpenAPI && gppOpenAPIHasRoute(routes, "GET", openAPIPath) {
+	if hasOpenAPI && gppOpenAPIHasRoute(allRoutes, "GET", openAPIPath) {
 		return fmt.Errorf("GET %s conflicts with http.OpenAPI", openAPIPath)
 	}
-	if hasSwagger && gppOpenAPIHasRouteUnderMount(routes, swaggerPath) {
+	if hasSwagger && gppOpenAPIHasRouteUnderMount(allRoutes, swaggerPath) {
 		return fmt.Errorf("GET %s conflicts with http.Swagger", swaggerPath)
 	}
 	if hasSwagger && gppOpenAPIPathOwnedByMount(openAPIPath, swaggerPath) {
@@ -194,7 +270,7 @@ func gppRegisterOpenAPIRoutes(mux *stdhttp.ServeMux, app GppServer, descriptor *
 		return fmt.Errorf("http.Swagger route %s conflicts with http.OpenAPI", swaggerPath)
 	}
 
-	document, err := gppBuildOpenAPIDocument(app, descriptor, prefix)
+	document, err := gppBuildOpenAPIDocument(descriptor, endpoints)
 	if err != nil {
 		return err
 	}
@@ -290,15 +366,16 @@ func gppRegisterGeneratedGET(mux *stdhttp.ServeMux, app GppServer, path string, 
 	})
 }
 
-func gppBuildOpenAPIDocument(app any, descriptor *GppClass, prefix string) ([]byte, error) {
+func gppBuildOpenAPIDocument(descriptor *GppClass, endpoints []gppOpenAPIEndpoint) ([]byte, error) {
 	schemas := map[string]any{}
 	paths := map[string]any{}
 	usedOperationIDs := map[string]bool{}
-	for _, route := range gppOpenAPIRoutes(descriptor, prefix) {
-		if !gppOpenAPIHasJSONContract(descriptor, route.Handler) {
+	for _, endpoint := range endpoints {
+		route := endpoint.Route
+		if !gppOpenAPIHasJSONContract(endpoint.Source.Descriptor, route.Handler) {
 			continue
 		}
-		operation, err := gppOpenAPIOperation(app, descriptor, route, schemas, usedOperationIDs)
+		operation, err := gppOpenAPIOperation(endpoint.Source.Value, endpoint.Source.Descriptor, route, schemas, usedOperationIDs)
 		if err != nil {
 			return nil, err
 		}

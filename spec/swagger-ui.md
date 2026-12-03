@@ -169,7 +169,8 @@ No second configuration is required.
 
 # 7. Swagger Requires OpenAPI
 
-`http.Swagger` requires `http.OpenAPI` on the same server.
+`http.Swagger` requires `http.OpenAPI` on the same class. Both annotations may
+be placed on a server class or on a mountable route class.
 
 Invalid:
 
@@ -182,7 +183,7 @@ class App : http.Server @{
 The compiler should report:
 
 ```text
-http.Swagger requires http.OpenAPI on the same server
+http.Swagger requires http.OpenAPI on the same class
 ```
 
 GPP should not silently enable OpenAPI.

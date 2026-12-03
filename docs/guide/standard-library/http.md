@@ -2,7 +2,7 @@
 
 Starting an HTTP server in Go is easy. Turning it into an application means making a series of connected decisions: route registration, shared request behavior, authentication, static assets and templates, API documentation, TLS, error responses, and graceful termination. Those concerns tend to spread across handlers, middleware stacks, setup functions, and signal code.
 
-`gpp/http` brings much of that application shape into one GPP server class. Annotations declare routes and server options; lifecycle hooks provide places for app-wide behavior; the package wires the declarations into Go's `net/http` server. You can keep using ordinary Go handlers, middleware, listeners, and libraries when a deployment needs something more specific.
+`gpp/http` brings much of that application shape into one GPP server class. Annotations declare routes and server features, `Listen(...)` selects the listener addresses, and lifecycle hooks provide places for app-wide behavior. The package wires these into Go's `net/http` server. You can keep using ordinary Go handlers, middleware, listeners, and libraries when a deployment needs something more specific.
 
 ## Why use it
 
@@ -10,7 +10,7 @@ The goal is to make the routine shape of a service easy to see and maintain. A r
 
 ## HTTP client
 
-The experimental client is provided by [`gpp/exp/http`](./exp-http). The `gpp/http` package documented here provides the server API.
+The experimental HTTP client and Accounts service are provided by [`gpp/exp/http`](./exp-http). The `gpp/http` package documented here provides the server, request context, and annotations.
 
 ## Side by side: wire a service
 
@@ -21,7 +21,6 @@ A conventional Go service composes its mux, handler middleware, server, and shut
 import http "gpp/http"
 
 class App : http.Server @{
-	http.IP("0.0.0.0"),
 	http.Prefix("/api"),
 	http.Files("/static/", "./public"),
 	http.OpenAPI,
@@ -87,7 +86,31 @@ return server.ListenAndServe()
 ```
 :::
 
-`Listen(port)` creates the listener and runs the server. Pass `0` to let the operating system choose an available port; the assigned port is available as `this.HTTPServer.Addr` in lifecycle hooks such as `_afterListen()`. Set the optional `Logger` field to a `*log.Logger` to receive request access lines, failure details, template reload errors, and the startup message. When `Logger` is nil, the server prints only its startup message to standard output; request and failure logs are suppressed, and the Go global logger is not used. By default, access lines use a compact key-value format such as `API: GET /users status=200 bytes=42 duration=3ms`. Set `CombinedLogFormat: true` to use Apache/Nginx Combined Log Format instead. Set the optional `Name` field to prefix compact log messages; Combined Log Format access lines omit the name so they remain compatible with log parsers. Configure the supplied logger without a prefix or flags for parser-ready Combined Log Format output. If the listener is bound to every interface (`:8080` or `0.0.0.0:8080`), the startup message uses `http://localhost:8080` instead of an unspecified wildcard address.
+`Listen()` creates the listener and runs the server. Its optional `port` defaults to `0`, letting the operating system choose an available port; with multiple `ips`, the first listener chooses a free port and the others use that same port. `this.HTTPServer.Addr` contains the first listener address for lifecycle hooks such as `_afterListen()`. With no `ips` argument, it listens on all available local addresses. Pass an IP list to bind the same port on selected interfaces, or pass `unix` to bind a Unix-domain socket. Pass both `certFile` and `keyFile` to serve HTTPS directly; without them, `Listen` serves HTTP. Set the optional `Logger` field to a `*log.Logger` to receive request access lines, failure details, template reload errors, and the startup message. When `Logger` is nil, the server prints only its startup message to standard output; request and failure logs are suppressed, and the Go global logger is not used. By default, access lines use a compact key-value format such as `API: GET /users status=200 bytes=42 duration=3ms`. Set `CombinedLogFormat: true` to use Apache/Nginx Combined Log Format instead. Set the optional `Name` field to prefix compact log messages; Combined Log Format access lines omit the name so they remain compatible with log parsers. Configure the supplied logger without a prefix or flags for parser-ready Combined Log Format output. If the listener is bound to every interface, the startup message uses `http://localhost:8080` instead of an unspecified wildcard address.
+
+Set the server's `BaseURL` to its canonical public origin when the app needs
+absolute links, such as verification and recovery links from a mounted Accounts
+service. It must be an absolute HTTP or HTTPS URL; the server passes it to each
+request context, so mountables use the same configured origin.
+
+```gpp
+app.Listen(8443, certFile: "server.crt", keyFile: "server.key")
+```
+
+GPP loads the certificate and key, enforces TLS 1.2 or newer, and logs an HTTPS address. `Serve(listener)` accepts a plain listener; use `ServeTLS(listener)` when you have already wrapped a listener with Go's `tls.NewListener` and need custom TLS configuration. Certificate renewal and automatic certificate provisioning remain the deployment's responsibility.
+
+Choose one listener configuration per server. To bind multiple interfaces to
+the same port, pass an IP list:
+
+```gpp
+app.Listen(8080, ips: string["127.0.0.1", "192.168.1.10"])
+```
+
+To use a Unix socket, pass `unix` instead; it cannot be combined with `ips` or HTTPS certificate arguments:
+
+```gpp
+app.Listen(unix: "./app.sock")
+```
 
 Static files are checked before `_handle(ctx)` and route dispatch, regardless of whether they come from `PublicDir` or an `http.Files` annotation. A matching GET or HEAD file is served first; directory requests serve `index.html`, or `index.htm` when `index.html` is absent. Directory listings are disabled by default, so a directory without an index falls through to the handler and then registered routes. Set `DirListing: true` on the server or on an `http.Files` annotation to enable listings for that mount. Static responses use `Cache-Control: public, max-age=300` by default, retain `FileServer` conditional caching, and use gzip for compressible content when requested. Range responses are not compressed.
 
@@ -99,22 +122,33 @@ AppServer(PublicDir: "./public").Listen(8080)
 
 Use `AppServer(PublicDir: "./public", DirListing: true)` to enable directory listings for the root mount.
 
-Set `PublicCacheControl` to override the cache policy. For fingerprinted assets, for example, use a longer policy such as `public, max-age=31536000, immutable`.
+Set `PublicCacheControl` to override the cache policy for static files. For fingerprinted assets, for example, use a longer policy such as `public, max-age=31536000, immutable`. For application routes, `http.CacheControl(policy)` sets a response policy on a method; a class-level annotation provides the default for its routes, and a method-level annotation overrides it. Use `http.CacheControl("no-store")` for private responses and one-time secrets.
+
+`http.RateLimit(requests, window)` uses a token bucket keyed by the connected client's IP address. A server-class annotation sets one shared per-IP budget across requests to the server; a mountable-class annotation sets another budget across that router; a method annotation adds a separate per-route budget. These limits stack. The bucket starts with `requests` tokens and refills at `requests/window`; rejected requests receive `429 Too Many Requests` and a `Retry-After` header.
+
+```gpp
+class App : http.Server @{http.RateLimit(600, time.Minute)} {
+    func SignIn(ctx *http.Context) error @{http.POST("/signin"), http.RateLimit(5, time.Minute)} {
+        // Handle sign-in.
+        return nil
+    }
+}
+```
+
+The default limiter is in-process and keeps a bounded set of buckets; process restarts reset it, and separate instances do not share state. Behind a reverse proxy, all clients may appear to have the proxy's IP, because GPP does not trust `X-Forwarded-For` automatically. Use a trusted proxy's rate limiter for broad traffic protection and limits that must span instances.
 
 Use `http.Files(path, directory)` annotations when files should live under specific URL prefixes or when you need multiple static mounts. These mounts use the same precedence and cache/compression behavior as `PublicDir`; pass `DirListing: true` to enable listing for one mount.
 
-The annotations set the bind address, URL prefix, static-file mount, OpenAPI document, and Swagger UI. `GET`, `POST`, `PUT`, `PATCH`, and `DELETE` annotations attach routes to methods; the handler still receives a normal request context and can return ordinary Go errors.
+The annotations set the URL prefix, static-file mount, OpenAPI document, and Swagger UI. `GET`, `POST`, `PUT`, `PATCH`, and `DELETE` annotations attach routes to methods; the handler still receives a normal request context and can return ordinary Go errors.
 
-**The two API-documentation annotations do a lot of work.** `http.OpenAPI` generates an OpenAPI 3.0.3 document for routes with JSON request or response contracts at `/openapi.json`; `http.Swagger` serves the bundled Swagger UI at `/swagger` and connects it to that document. Open the UI, choose an operation, and use its **Try it out** control to send a request to the running API and inspect the response. You write no OpenAPI file, docs handler, Swagger page, JavaScript setup, or UI asset wiring. The same route annotations already used to run the service power this live API explorer; maintaining that infrastructure by hand can grow to hundreds or thousands of lines as an API expands.
+**The two API-documentation annotations do a lot of work.** `http.OpenAPI` generates an OpenAPI 3.0.3 document for routes with JSON request or response contracts; `http.Swagger` serves the bundled UI and connects it to that document. Put these annotations on a server class to document routes declared there, or on a mountable class to document that route group. A mountable's docs paths are relative to its mount path, and its document contains that group's routes. Open the UI, choose an operation, and use its **Try it out** control to send a request to the running API and inspect the response.
 
 ## HTTP annotation catalog
 
-These are the annotations declared by `gpp/http`. The first group is read by the current server runtime and replaces listener setup, mux registration, static-file wiring, or API-documentation plumbing with metadata beside the server and its methods.
+These are the annotations declared by `gpp/http`. They replace mux registration, static-file wiring, or API-documentation plumbing with metadata beside the server and its methods. Listener addresses are arguments to `Listen`.
 
 | Annotation | Applies to | What it configures | Ceremony it removes |
 | --- | --- | --- | --- |
-| `http.IP(addr)` | Server class | TCP bind address | Avoids setting up a listener just to choose the interface. |
-| `http.Unix(path)` | Server class | Unix-domain socket path | Selects a local socket without writing custom `net.Listen` setup. |
 | `http.Prefix(path)` | Server or mountable class | Prefix for its routes | Keeps a common `/api` or `/v1` prefix out of every route declaration. |
 | `http.Mountable` | Class | Marks a class as eligible for `Server.Mount`. | Makes the class's annotated routes available as a reusable module. |
 | `http.GET(path)` | Handler method | GET route | Replaces explicit mux registration and keeps the route next to its handler. |
@@ -122,6 +156,8 @@ These are the annotations declared by `gpp/http`. The first group is read by the
 | `http.PUT(path)` | Handler method | PUT route | Same route-to-method declaration for full updates. |
 | `http.PATCH(path)` | Handler method | PATCH route | Same route-to-method declaration for partial updates. |
 | `http.DELETE(path)` | Handler method | DELETE route | Same route-to-method declaration for deletes. |
+| `http.Title(text)` | Handler method | Human-readable route title | Adds a display title to route metadata and to built-in Accounts navigation for subclass routes. |
+| `http.Description(text)` | Handler method | Human-readable route description | Describes the route in generated documentation and built-in Accounts navigation. |
 | `http.Path(name = "")` | Handler parameter | Binds a route wildcard; defaults to the parameter name. | Avoids a separate `ctx.Param` lookup and string conversion. |
 | `http.Query(name = "")` | Handler parameter | Binds query values; defaults to the parameter name. | Avoids manual query lookup and scalar parsing. |
 | `http.Body` | Handler parameter | Binds a JSON or form request body into a typed parameter. | Avoids creating and populating a request object inside the handler. |
@@ -129,19 +165,35 @@ These are the annotations declared by `gpp/http`. The first group is read by the
 | `http.SSE` | Handler method | Optional Server-Sent Events marker | Documents that a GET handler writes an event stream through `ctx.SSE`; it has no routing effect. |
 | `http.Files(path, dir, DirListing = false)` | Server class | Static-file mount | Replaces manual `FileServer` and `StripPrefix` registration; listings are opt-in. |
 | `http.Blog(contentDir, title = "Blog", baseURL = "", stylesheet = "", pageSize = 10)` | Mountable route group | Markdown blog routes and content directory | Builds post, author, tag, search, and sitemap pages from Markdown files. |
-| `http.OpenAPI(path)` | Server class | Generated OpenAPI endpoint; defaults to `/openapi.json` | Avoids maintaining a separate API description and serving handler. |
-| `http.Swagger(path)` | Server class | Bundled Swagger UI; defaults to `/swagger` | Avoids adding Swagger assets, page setup, and spec-loading code. Requires `http.OpenAPI`. |
+| `http.OpenAPI(path)` | Server or mountable class | Generated OpenAPI endpoint; defaults to `/openapi.json` under that class's route prefix | Avoids maintaining a separate API description and serving handler. |
+| `http.Swagger(path)` | Server or mountable class | Bundled Swagger UI; defaults to `/swagger` under that class's route prefix | Avoids adding Swagger assets, page setup, and spec-loading code. Requires `http.OpenAPI` on the same class. |
 | `http.OAuth(options...)` | Server class | OAuth/OIDC provider login and callback routes | Replaces hand-written protocol routes and state/token-exchange plumbing; the app still chooses its user and session behavior. |
+| `http.Auth(roles...)` | Server class or handler | Requires sign-in; optionally checks one of several roles | Enforces account and role policy through a mounted `gpp/exp/http.Accounts` service. |
 
-The package also declares the following policy annotations, but the current router does not read them yet:
+`http.Auth` is enforced by the router when a `gpp/exp/http.Accounts` service is mounted:
 
-| Annotation | Intended purpose | Current behavior |
-| --- | --- | --- |
-| `http.Auth` | Mark a server or method as requiring authentication. | Metadata only; it does not enforce authentication. |
-| `http.NoAuth` | Mark a method as exempt from inherited authentication policy. | Metadata only; it does not change routing or auth behavior. |
-| `http.Role(name)` | Declare a required role for a server or method. | Metadata only; it does not enforce role checks. |
+```gpp
+@{http.Auth}
+class App : http.Server {
+	@{http.GET("/account")}
+	func Account(ctx *http.Context) error {
+		return ctx.JSON(ctx.Account)
+	}
+}
+```
 
-Do not rely on `Auth`, `NoAuth`, or `Role` to protect a route yet. Use implemented OAuth/OIDC sign-in plus application-owned sessions and authorization middleware or checks.
+`@{http.Auth}` requires a signed-in account. `@{http.Auth("admin")}` also checks
+the `admin` role. `@{http.Auth("admin", "editor")}` allows either role. Mount
+`gpp/exp/http.Accounts` on the same server; startup fails if a
+protected route has no account service. A method-level `http.Auth` replaces any
+class-level role list for that method. There are no `http.NoAuth` or
+`http.Role` annotations. On authenticated routes, `ctx.Session` exposes the
+current session's `CreatedAt` and `ExpiresAt` timestamps without exposing its
+cookie token. `ctx.Account.Roles` lists roles loaded from the configured
+Accounts role table, and `ctx.Account.HasRole("admin")` checks that list inside
+a handler. Custom `_authorize` policies can grant domain-specific access that
+does not appear in `Roles`. See [Accounts](#accounts) for sign-up, sessions, and
+role policy.
 
 ## Markdown blog
 
@@ -204,7 +256,7 @@ Markdown is rendered with raw HTML disabled.
 
 ### Blog templates
 
-Blog routes use the server's `Templates` or `TemplateFiles` set when a template
+Blog routes use the server's `Template` or `TemplateFiles` set when a template
 matches the request path. Define route templates such as `/blog`,
 `/blog/{slug}`, `/blog/search`, `/blog/authors/{author}`, and
 `/blog/tags/{tag}`; they receive an `http.BlogPage` value. Named partials in the
@@ -373,7 +425,14 @@ class App : http.Server @{http.Prefix("/api")} {
 }
 ```
 
-The context provides `Text`, `JSON`, `HTML`, `Respond`, and `Redirect` response helpers. Add response fields to `ctx.Data` and return without writing to let the server call `Respond()` automatically. A matching registered view can render a static page even when no route is declared for it. `Respond(status, data)` negotiates HTML or JSON from the request's `Accept` header, so one route can serve a template to browsers and JSON to API clients:
+The context provides `Write`, `Text`, `JSON`, `HTML`, `Respond`, and `Redirect` response helpers. Use `Write` for binary or other custom response bodies; it takes the status, body bytes, and content type and updates the response state for the server. Add response fields to `ctx.Data` and return without writing to let the server call `Respond()` automatically. A matching registered view can render a static page even when no route is declared for it. `Respond(status, data)` negotiates HTML or JSON from the request's `Accept` header, so one route can serve a template to browsers and JSON to API clients:
+
+```gpp
+func Download(ctx *http.Context) error @{http.GET("/download")} {
+    data := os.ReadFile("report.bin")
+    return ctx.Write(200, data, "application/octet-stream")
+}
+```
 
 ```gpp
 func Profile(ctx *http.Context) error @{http.GET("/profile")} {
@@ -384,6 +443,12 @@ func Profile(ctx *http.Context) error @{http.GET("/profile")} {
 ```
 
 `text/html` or `text/*` selects `HTML` using the request path as its template key. JSON is selected when the header is missing, accepts `application/json`, `application/*`, or `*/*`, or gives JSON the higher quality value. JSON wins ties. If neither format is acceptable, `Respond` sends `406 Not Acceptable`. It adds `Vary: Accept` so caches keep the negotiated responses separate. Use `JSON` or `HTML` directly when the route should always return one format. `Context` retains `Request` and `Response` for code that needs the full `net/http` API. `PublicDir` serves matching files from `/`; `Files(path, directory)` mounts a directory under a specific URL prefix. Both are checked before app handlers, while `Prefix(path)` applies a common path prefix to application routes.
+
+Use `ctx.Flash(kind, value)` before a redirect to set a short-lived, one-time
+message cookie for a toast on the next page. The kind selects its style, such
+as `success` or `error`. Templates render and dismiss the toast with their own
+markup and script; `examples/http.gpp` has a copyable toast template and demos
+both kinds. Render flash values as text, not HTML.
 
 ## Mount route modules
 
@@ -398,12 +463,12 @@ class AdminRoutes @{http.Mountable, http.Prefix("/v1")} {
 
 app := App()
 app.Mount(AdminRoutes(), "/admin", "admin.example.com")
-app.Listen(0)
+app.Listen()
 ```
 
-`http.Mountable` is a marker annotation; the class does not need to inherit from a router base type. Each mount address sends requests to the same class instance. A leading slash mounts by path; a hostname mounts by the request host, and `host/path` combines both. For the example above, the route is available at `/api/admin/v1/status` and at `admin.example.com/api/v1/status` when the server also has `http.Prefix("/api")`. Host mounts select requests by hostname; configure the listener port on `http.Server` as usual. Pass several addresses to expose a mountable class at local and deployed entry points.
+`http.Mountable` is a marker annotation; the class does not need to inherit from a router base type. Each mount address sends requests to the same class instance. A leading slash mounts by path; a hostname mounts by the request host, and `host/path` combines both. For the example above, the route is available at `/api/admin/v1/status` and at `admin.example.com/api/v1/status` when the server also has `http.Prefix("/api")`. Host mounts select requests by hostname; configure the listener with `Listen(...)` as usual. Pass several addresses to expose a mountable class at local and deployed entry points.
 
-The server's `_beforeRequest`, `_afterRequest`, and `Error` hooks also apply to mounted routes. `http.Prefix` on the server is prepended before the mount path and the mounted class's own prefix. Mounting must happen before `Listen` or `Serve`; conflicting route patterns are reported as errors when the server is prepared. OpenAPI currently describes routes declared directly on the server class, not mounted classes.
+The server's `_beforeRequest`, `_afterRequest`, and `Error` hooks also apply to mounted routes. `http.Prefix` on the server is prepended before the mount path and the mounted class's own prefix. Mounting must happen before `Listen` or `Serve`; conflicting route patterns are reported as errors when the server is prepared. OpenAPI and Swagger annotations on a mountable describe only that route group and include its effective mount path.
 
 ## Bind a request body into a class
 
@@ -499,6 +564,10 @@ class App : http.Server {
 
 There is no special middleware annotation: use the hooks for the simple lifecycle cases and ordinary `net/http` middleware when you need composable or third-party behavior.
 
+## Accounts
+
+The mountable Accounts service is experimental and lives in [`gpp/exp/http`](./exp-http). It works with this package’s `http.Server`, `http.Context`, and `http.Auth` annotation. See the [Accounts guide](./exp-http#accounts) for setup and hooks.
+
 ## OAuth and OIDC
 
 OAuth 2.0 lets an application delegate authorization to an identity provider. OpenID Connect (OIDC) adds a standard identity layer to OAuth, so an application can receive a verified user identity as part of sign-in. `http.OAuth(...)` declares the provider once; `gpp/http` then creates the login and callback routes and runs the protocol flow.
@@ -562,8 +631,8 @@ The `_oauthLogin` hook receives the normalized identity. Apps that need provider
 
 ## Templates and error pages
 
-`http.Server` accepts either a pre-parsed `Templates *html/template.Template`
-set or `TemplateFiles []string`. Assign `Templates` when reusing a parsed set;
+`http.Server` accepts either a pre-parsed `Template *html/template.Template`
+set or `TemplateFiles []string`. Assign `Template` when reusing a parsed set;
 `TemplateFiles` are reparsed on every request so edits appear without restarting
 the server, which is useful during development. When `ENV=production`, the files
 are parsed once and reused. Do not set both. For example,
@@ -576,12 +645,12 @@ import "html/template"
 views := template.New("views")
 if _, err := views.Parse(`
 {{define "Page"}}<h1>{{.}}</h1>{{end}}
-{{define "ErrorPage"}}<h1>{{.Code}} {{.Message}}</h1>{{end}}
+{{define "error"}}<h1>{{.Code}} {{.Message}}</h1>{{end}}
 {{define "/users/{id}"}}<h1>{{.Name}}</h1>{{end}}
 `); err != nil {
     panic(err)
 }
-app := App(Templates: views)
+app := App(Template: views)
 ```
 
 For live template edits, pass the source files instead:
@@ -597,7 +666,7 @@ with more literal segments take precedence. Path values are not merged into the
 template data, so pass them from the route handler as usual. Go `define` blocks
 remain available to each executed template through the shared set.
 
-When `Templates` is nil, `ctx.HTML` continues to use GPP's registered template
+When `Template` is nil, `ctx.HTML` continues to use GPP's registered template
 system. A handler can render a GPP-declared template with typed application data:
 
 ```go
@@ -614,23 +683,17 @@ class App : http.Server {
 }
 ```
 
-`ctx.HTML` takes optional `status`, `data`, and `key` arguments in that order. Status defaults to 200, data defaults to `nil`, and an omitted key uses the current request path. With a standard `Templates` set, the path can match a named `{id}` pattern; with `Templates` unset, it can match a GPP `tpl.Path` declaration. `ctx.HTML(404, data, "NotFound")` selects a named template and status, and `ctx.HTML(201)` sets a status without passing data. `ctx.Template` remains an obsolete alias for `ctx.HTML`. `_errorTemplate()` selects the template used for server-generated error pages and must name a template in the configured set when `Templates` is set. For GPP URL-bound templates and generated `tpl.Name` functions, see the [template guide](/guide/standard-library/templates). When managed GPP template source files are present, the server lifecycle starts a watcher that reloads them after edits.
+`ctx.HTML` takes optional `status`, `data`, and `key` arguments in that order. Status defaults to 200, data defaults to `nil`, and an omitted key uses the current request path. With a standard `Template` set, the path can match a named `{id}` pattern; with `Template` unset, it can match a GPP `tpl.Path` declaration. `ctx.HTML(404, data, "NotFound")` selects a named template and status, and `ctx.HTML(201)` sets a status without passing data. `ctx.Template` remains an obsolete alias for `ctx.HTML`. For server-generated errors, GPP automatically uses a template named `error` when one is defined in the configured template set or current GPP template scope; otherwise it renders the built-in error page. For GPP URL-bound templates and generated `tpl.Name` functions, see the [template guide](/guide/standard-library/templates). When managed GPP template source files are present, the server lifecycle starts a watcher that reloads them after edits.
 
 ## HTTPS and deployment boundaries
 
-The `IP` annotation configures the TCP bind address, while `Listen(port)` selects the port. `gpp/http` does not currently provide a certificate or TLS annotation. Deployments commonly terminate TLS at a reverse proxy or load balancer. If the GPP process must serve TLS itself, pass a TLS listener to `Serve`:
+For direct HTTPS, pass both certificate files to `Listen`:
 
-```go
-cert := tls.LoadX509KeyPair("server.crt", "server.key")
-listener := net.Listen("tcp", ":8443")
-
-secureListener := tls.NewListener(listener, &tls.Config{
-	Certificates: []tls.Certificate{cert},
-})
-App().Serve(secureListener)
+```gpp
+App().Listen(8443, certFile: "server.crt", keyFile: "server.key")
 ```
 
-This keeps certificate provisioning and rotation explicit while still letting the GPP server assemble routes, middleware, templates, and lifecycle behavior on that listener.
+GPP loads the key pair and serves TLS 1.2 or newer. Certificate provisioning and renewal remain explicit; for automatic certificates or edge-wide rate limits, terminate HTTPS at a reverse proxy or load balancer. If you need a custom TLS configuration such as SNI-based certificate selection, create a `tls.Listener` in Go and pass it to `ServeTLS(listener)`.
 
 ## Graceful termination
 
@@ -660,7 +723,7 @@ OpenAPI and Swagger solve related but different problems. OpenAPI is a machine-r
 
 Route inclusion is based on the declared media type: a route appears in OpenAPI when at least one `http.RequestBody` or `http.ResponseBody` uses a JSON media type, such as `application/json` or `application/problem+json`. `http.ResponseBody` contributes its status, description, schema, and example to the OpenAPI response; Swagger UI then displays that generated contract. `http.Summary`, `http.Description`, and `http.Tags` alone do not include a route. For an HTML page or form route, omit `http.ResponseBody` unless you are documenting a JSON response; the route still works, but it stays out of the API document. A non-JSON example such as `text/html` does not qualify the route for inclusion.
 
-The server's `http.Prefix` applies to all application routes and to these generated documentation endpoints. If HTML pages should live at `/` while JSON endpoints and the docs live under `/api`, declare those full paths directly and omit the shared prefix, as in the todo app example.
+The server's `http.Prefix` applies to server routes and its documentation endpoints. A mountable class's prefix and mount address apply to that group's routes and documentation endpoints. If HTML pages should live at `/` while JSON routes and docs live under `/api`, put the documentation annotations on the API mountable and mount it at `/api`.
 
 Add `http.Swagger` to serve the bundled Swagger UI, configured to load that endpoint:
 

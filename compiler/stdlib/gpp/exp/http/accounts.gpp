@@ -1,0 +1,2345 @@
+package gpp.exp.http
+
+import (
+    "bytes"
+    "crypto/aes"
+    "crypto/cipher"
+    "crypto/hmac"
+    "crypto/pbkdf2"
+    "crypto/rand"
+    "crypto/sha1"
+    "crypto/sha256"
+    "crypto/subtle"
+    "database/sql"
+    "encoding/base32"
+    "encoding/base64"
+    "encoding/binary"
+    "encoding/hex"
+    stdjson "encoding/json"
+    "fmt"
+    "github.com/boombuler/barcode"
+    qrcode "github.com/boombuler/barcode/qr"
+    gpphttp "gpp/http"
+    gppsql "gpp/sql"
+    std "gpp/std"
+    htmltemplate "html/template"
+    "image/png"
+    "log"
+    "math/big"
+    stdnet "net"
+    stdhttp "net/http"
+    "net/url"
+    "strconv"
+    "strings"
+    "sync"
+    "time"
+)
+
+// SignupRequest contains the common credentials and additional form values
+// for an application-specific signup flow.
+class SignupRequest {
+    Type string
+    Email string
+    Fields map[string][]string
+}
+
+type gppAccountsNotifyHook interface {
+    GppProtected_notify(email string, action string, data map[string]any) error
+}
+
+func gppAccountsNotify(accounts *Accounts, email string, action string, data map[string]any) error {
+    var object any = accounts.GppDynamicObject
+    if object == nil { object = accounts }
+    hook, ok := object.(gppAccountsNotifyHook)
+    if !ok { return fmt.Errorf("http: Accounts _notify hook is not available") }
+    return hook.GppProtected_notify(email, action, data)
+}
+
+// CookieOptions controls the browser session cookie used by Accounts.
+class CookieOptions {
+    Name string
+    Domain string
+    Path string
+    Secure bool
+    SameSite string
+    MaxAge time.Duration
+
+    func init(
+        name string = "gpp_session",
+        domain string = "",
+        path string = "/",
+        secure bool = false,
+        sameSite string = "Lax",
+        maxAge time.Duration = 30 * 24 * time.Hour,
+    ) {
+        this.Name = name
+        this.Domain = domain
+        this.Path = path
+        this.Secure = secure
+        this.SameSite = sameSite
+        this.MaxAge = maxAge
+    }
+}
+
+// Internal JWT settings used when Accounts receives a signing key.
+type gppAccountsJWTConfig struct {
+    SigningKey []byte
+    Issuer string
+    Audience string
+    AccessTTL time.Duration
+    RefreshTTL time.Duration
+}
+
+type gppAccountsJWTHeader struct {
+    Algorithm string `json:"alg"`
+    Type string `json:"typ"`
+}
+
+type gppAccountsJWTClaims struct {
+    Issuer string `json:"iss"`
+    Subject string `json:"sub"`
+    Audience string `json:"aud"`
+    IssuedAt int64 `json:"iat"`
+    ExpiresAt int64 `json:"exp"`
+    JWTID string `json:"jti"`
+    SessionID string `json:"sid"`
+}
+
+type gppAccountsJWTLoginRequest struct {
+    Email string `json:"email"`
+    Password string `json:"password"`
+}
+
+type gppAccountsJWTVerifyRequest struct {
+    ChallengeToken string `json:"challenge_token"`
+    Code string `json:"code"`
+}
+
+type gppAccountsJWTRefreshRequest struct {
+    RefreshToken string `json:"refresh_token"`
+}
+
+type gppAccountsSessionInfo struct {
+    ID string `json:"id"`
+    Kind string `json:"kind"`
+    Current bool `json:"current"`
+    CreatedAt time.Time `json:"createdAt"`
+    ExpiresAt time.Time `json:"expiresAt"`
+}
+
+type gppAccountsPageLink struct {
+    Title string
+    Description string
+    Path string
+}
+
+type gppAccountsJWTChallengeResponse struct {
+    ChallengeToken string `json:"challenge_token"`
+    ExpiresIn int `json:"expires_in"`
+    Methods []string `json:"methods"`
+}
+
+type gppAccountsPageData struct {
+    Title string
+    Message string
+    MessageKind string
+    Action string
+    ActionBase string
+    Kind string
+    CSRF string
+    Type string
+    Types []string
+    ReturnTo string
+    Token string
+    SignupFields map[string][]string
+    EmailOTP bool
+    EmailOTPAvailable bool
+    EmailOTPEnabled bool
+    TOTPAvailable bool
+    TOTPEnabled bool
+    TOTPEnrollmentPending bool
+    TOTPSecret string
+    TOTPURL string
+    TOTPQRCode htmltemplate.URL
+    RecoveryCodes []string
+    RecoveryCodesRemaining int
+    PasswordRequired bool
+    TwoFactorRequired bool
+    CurrentEmail string
+    NeedsVerification bool
+    SignupType string
+    ExpiresAt string
+    AllowEmailChange bool
+    Sessions []gppAccountsSessionInfo
+    AccountLinks []gppAccountsPageLink
+}
+
+func gppAccountsParsePageTemplate() *htmltemplate.Template {
+    parsed, err := htmltemplate.New("accounts").Parse(`<!doctype html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{.Title}}</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.1.1/css/pico.min.css">
+<style>
+:root{color-scheme:light;--pico-primary:#145cc5;--pico-primary-background:#145cc5;--pico-primary-border:#145cc5;--pico-primary-hover:#104fa8;--pico-primary-hover-background:#104fa8;--pico-primary-hover-border:#104fa8;--pico-primary-inverse:#fff;--pico-background-color:#f4f7fb;--pico-card-background-color:#fff;--pico-card-border-color:#e1e7ef;--pico-card-box-shadow:0 12px 40px #1522380d;--pico-border-radius:.65rem}
+body{background:#f4f7fb}
+.account-header{padding:.8rem max(1rem,calc((100% - 54rem)/2));background:#fff;border-bottom:1px solid #e1e7ef}
+.account-header a{font-size:1.15rem;font-weight:700;text-decoration:none}
+.account-main{max-width:56rem;margin:2.5rem auto}
+.account-card{margin:0 auto}
+dl.account-details{display:flex;flex-wrap:wrap;align-items:baseline;gap:.35rem .85rem;margin:1.25rem 0 0}
+.account-details>div{display:inline-flex;align-items:baseline;gap:.4rem;min-width:0}
+.account-details>div+div::before{content:"·";color:var(--pico-muted-color);margin-right:.15rem}
+.account-details dt{font-weight:600;color:var(--pico-muted-color)}
+.account-details dd{margin:0;overflow-wrap:anywhere}
+.account-section{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem;margin-top:1.5rem;padding-top:1.25rem;border-top:1px solid #e1e7ef}
+.account-section h2{margin:0 0 .35rem}
+.account-section p{margin:0;color:var(--pico-muted-color)}
+.recovery-code-row>.button{margin-left:auto}
+.session-list{display:grid;gap:0}
+.session-row{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1.1rem 0;border-bottom:1px solid #e1e7ef}
+.session-row h2{margin:0 0 .35rem;font-size:1.05rem}
+.session-row p{margin:.2rem 0;color:var(--pico-muted-color)}
+.session-row form{display:block;flex:0 0 10rem;width:10rem;margin:0 0 0 auto}
+.session-current{margin-left:.4rem;padding:.2rem .55rem;border-radius:99px;background:#e8f5ed;color:#166534;font-size:.8rem;font-weight:600}
+.two-factor-method{display:block;padding:1.2rem 0}
+.two-factor-method-row{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.two-factor-method-info{flex:1;min-width:12rem}
+.two-factor-actions{margin-left:auto;flex:0 0 auto;max-width:20rem}
+.two-factor-method+.two-factor-method{border-top:1px solid #e1e7ef}
+.two-factor-method-head{display:flex;align-items:center;justify-content:flex-start;gap:.5rem}
+.two-factor-method-head h2{margin:0}
+.two-factor-method p{color:var(--pico-muted-color);margin:.4rem 0}
+.two-factor-status{display:inline-block;padding:.25rem .65rem;border-radius:99px;background:#e8f5ed;color:#166534;font-size:.9rem;font-weight:600}
+.recovery-code-row p{max-width:34rem}
+.totp-qr{display:block;width:min(100%,288px);height:auto;margin:1rem auto;padding:.5rem;background:#fff;border:1px solid #e1e7ef;border-radius:.5rem;image-rendering:pixelated}
+.totp-uri{display:block;overflow-wrap:anywhere}
+a[role=button]{width:auto;text-decoration:none}
+.account-danger{background:#b42318;border-color:#b42318;color:#fff}.account-danger:hover,.account-danger:focus{background:#912018;border-color:#912018;color:#fff}
+.account-card form+form{margin-top:.8rem}
+.form-actions{display:flex;justify-content:flex-start;align-items:center;flex-wrap:wrap;gap:.75rem;margin-top:.25rem}
+.form-actions button,.form-actions a[role=button]{width:auto;margin:0}
+#gpp-toast-region{position:fixed;top:1rem;right:1rem;z-index:1000;display:grid;gap:.6rem;max-width:min(24rem,calc(100vw - 2rem))}
+.gpp-toast{padding:.85rem 1rem;border-radius:.6rem;background:#172033;color:#fff;box-shadow:0 8px 28px #15223833;opacity:0;transform:translateY(-.5rem);transition:opacity .2s,transform .2s}
+.gpp-toast.visible{opacity:1;transform:translateY(0)}
+.gpp-toast[data-kind=success]{background:#166534}.gpp-toast[data-kind=error]{background:#991b1b}.gpp-toast[data-kind=warning]{background:#92400e}
+@media(max-width:600px){.account-details>div{max-width:100%}.two-factor-method-row,.session-row{align-items:stretch;flex-direction:column}.two-factor-actions,.session-row form{width:100%;max-width:none;margin-left:0}.account-main{margin:1.5rem auto}.account-section{align-items:stretch;flex-direction:column}}
+</style></head>
+<body><header class="account-header"><a href="/">Home</a></header><main class="account-main"><article class="account-card"><h1>{{.Title}}</h1>
+{{if eq .Kind "profile"}}<p>You’re signed in. Manage your profile and security settings here.</p><dl class="account-details"><div><dt>Email</dt><dd>{{.CurrentEmail}}</dd></div><div><dt>Account type</dt><dd>{{.SignupType}}</dd></div>{{if .ExpiresAt}}<div><dt>Session expires</dt><dd>{{.ExpiresAt}}</dd></div>{{end}}</dl>{{range .AccountLinks}}<section class="account-section"><div><h2>{{.Title}}</h2><p>{{.Description}}</p></div><a role="button" class="button" href="{{.Path}}">Manage {{.Title}}</a></section>{{end}}<section class="account-section"><div><h2>Password</h2><p>Use a unique password to keep your account secure.</p></div><a role="button" class="button" href="{{.ActionBase}}/password">Change password</a></section>{{if .AllowEmailChange}}<section class="account-section"><div><h2>Email</h2><p>Update the email address on your account.</p></div><a role="button" class="button" href="{{.ActionBase}}/email/change">Change email</a></section>{{end}}<section class="account-section"><div><h2>Two-factor authentication</h2><p>Set up email OTP or an authenticator app.</p></div><a role="button" class="button" href="{{.ActionBase}}/2fa">Manage 2FA</a></section><section class="account-section"><div><h2>Sessions</h2><p>Review and revoke active sessions.</p></div><a role="button" class="button" href="{{.ActionBase}}/sessions">Manage sessions</a></section><section class="account-section"><div><h2>Sign out</h2></div><form method="post" action="{{.ActionBase}}/signout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="button">Sign out</button></form></section><section class="account-section"><div><h2>Delete account</h2><p>Permanently remove your account and sign out.</p></div><a role="button" class="button account-danger" href="{{.ActionBase}}/delete">Delete account</a></section>{{else}}
+{{if eq .Kind "sessions"}}<p>These devices and applications are signed in to your account.</p>{{if .Sessions}}<div class="session-list">{{range .Sessions}}<section class="session-row"><div><h2>{{if eq .Kind "cookie"}}Browser session{{else}}API session{{end}}{{if .Current}} <span class="session-current">This device</span>{{end}}</h2><p>Signed in: {{.CreatedAt}}</p><p>Expires: {{.ExpiresAt}}</p></div><form method="post" action="{{$.ActionBase}}/sessions/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="button secondary">Sign out</button></form></section>{{end}}</div>{{else}}<p>No active sessions.</p>{{end}}<section class="account-section"><div><h2>Sign out everywhere</h2><p>This also signs out this device.</p></div><form method="post" action="{{.ActionBase}}/sessions/revoke-all"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="button">Sign out all sessions</button></form></section><p><a href="{{.ActionBase}}/">Return to your account</a></p>{{end}}
+{{if eq .Kind "signin"}}<form method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="returnTo" value="{{.ReturnTo}}"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button>Sign in</button></form><p><a href="{{.ActionBase}}/forgot">Forgot password?</a></p>{{end}}
+{{if eq .Kind "signup"}}<form method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="returnTo" value="{{.ReturnTo}}"><input type="hidden" name="type" value="{{.Type}}"><label>Email<input name="email" type="email" autocomplete="email" value="{{.CurrentEmail}}" required></label><label>Password<input name="password" type="password" autocomplete="new-password" minlength="12" required></label><button>Create account</button></form>{{end}}
+{{if eq .Kind "forgot"}}<form method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Email<input name="email" type="email" autocomplete="email" required></label><button>Send reset link</button></form>{{end}}
+{{if eq .Kind "reset"}}<form method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="token" value="{{.Token}}"><label>New password<input name="password" type="password" autocomplete="new-password" minlength="12" required></label><button>Reset password</button></form>{{end}}
+{{if eq .Kind "two-factor"}}<p>{{if .TwoFactorRequired}}At least one method must stay enabled to sign in.{{else}}Choose how you want to verify sign-ins. You can change these methods later.{{end}}</p>{{if .EmailOTPAvailable}}<section class="two-factor-method"><div class="two-factor-method-row"><div class="two-factor-method-info"><div class="two-factor-method-head"><h2>Email OTP</h2></div>{{if .EmailOTPEnabled}}<p>Codes will be sent to {{.CurrentEmail}} when you sign in.</p></div>{{if and .TwoFactorRequired (not .TOTPEnabled)}}<div class="two-factor-actions"><button class="button secondary" type="button" disabled aria-disabled="true">Disable email OTP</button></div>{{else}}<div class="two-factor-actions"><form method="post" action="{{.ActionBase}}/2fa/email/disable/request"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="button secondary">Disable email OTP</button></form></div>{{end}}{{else}}<p>Receive a one-time code by email when you sign in.</p></div><div class="two-factor-actions"><form method="post" action="{{.ActionBase}}/2fa/email/enable"><input type="hidden" name="csrf" value="{{.CSRF}}">{{if .PasswordRequired}}<label>Confirm your password<input name="password" type="password" autocomplete="current-password" required></label>{{end}}<button>Enable email OTP</button></form></div>{{end}}</div></section>{{end}}{{if .TOTPAvailable}}<section class="two-factor-method"><div class="two-factor-method-row"><div class="two-factor-method-info"><div class="two-factor-method-head"><h2>Authenticator app</h2></div><p>Use your authenticator app to generate sign-in codes.</p></div>{{if .TOTPEnabled}}<a role="button" class="button secondary" href="{{.ActionBase}}/2fa/totp/disable">Disable authenticator</a>{{else if .TOTPEnrollmentPending}}<a role="button" class="button" href="{{.ActionBase}}/2fa/totp">Continue setup</a>{{else}}<a role="button" class="button" href="{{.ActionBase}}/2fa/totp">Set up authenticator</a>{{end}}</div></section>{{end}}{{if or .EmailOTPEnabled .TOTPEnabled}}<section class="account-section recovery-code-row"><div><h2>Recovery codes</h2>{{if .RecoveryCodesRemaining}}<p>{{.RecoveryCodesRemaining}} available. Each code works once. Regenerating replaces all remaining codes.</p>{{else}}<p>No unused codes remain. Generate a new set for backup sign-in.</p>{{end}}</div><a role="button" class="button" href="{{.ActionBase}}/2fa/recovery-codes/regenerate">{{if .RecoveryCodesRemaining}}Regenerate{{else}}Generate{{end}}</a></section>{{end}}<p><a href="{{.ActionBase}}/">Return to your account</a></p>{{end}}
+{{if eq .Kind "two-factor-totp"}}{{if .TOTPEnabled}}<p class="two-factor-status">Authenticator app is enabled</p><p>Use codes from your authenticator app when you sign in.</p>{{if .TwoFactorRequired}}{{if .EmailOTPEnabled}}<a role="button" class="button secondary" href="{{.ActionBase}}/2fa/totp/disable">Disable authenticator</a>{{else}}<p>At least one method must stay enabled to sign in. Set up email OTP before disabling the authenticator app.</p>{{end}}{{else}}<a role="button" class="button secondary" href="{{.ActionBase}}/2fa/totp/disable">Disable authenticator</a>{{end}}{{else if .TOTPEnrollmentPending}}<p>Scan this QR code with your authenticator app, then enter a code it generates below.</p><img class="totp-qr" src="{{.TOTPQRCode}}" alt="Authenticator setup QR code"><details><summary>Can't scan the code?</summary><p>Enter this key manually:</p><p><code>{{.TOTPSecret}}</code></p></details><form method="post" action="{{.ActionBase}}/2fa/totp/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Authenticator code<input name="code" inputmode="numeric" autocomplete="one-time-code" required></label><button>Confirm authenticator</button></form>{{else}}<p>Scan a QR code with your authenticator app to set up sign-in codes.</p><form method="post" action="{{.ActionBase}}/2fa/totp/start"><input type="hidden" name="csrf" value="{{.CSRF}}">{{if .PasswordRequired}}<label>Confirm your password<input name="password" type="password" autocomplete="current-password" required></label>{{end}}<button>Start authenticator setup</button></form>{{end}}<p><a href="{{.ActionBase}}/2fa">Back to two-factor settings</a></p>{{end}}
+{{if eq .Kind "two-factor-disable-email"}}<p>We sent a confirmation code to {{.CurrentEmail}}. Enter it below to disable email OTP.</p><form method="post" action="{{.ActionBase}}/2fa/email/disable"><input type="hidden" name="csrf" value="{{.CSRF}}">{{if .PasswordRequired}}<label>Password<input name="password" type="password" autocomplete="current-password" required></label>{{end}}<label>Email OTP<input name="code" autocomplete="one-time-code" required></label><button>Confirm and disable</button></form><p><a href="{{.ActionBase}}/2fa">Cancel</a></p>{{end}}
+{{if eq .Kind "two-factor-disable-totp"}}<p>Enter a code from your authenticator app or use a recovery code to disable this method.</p><form method="post" action="{{.ActionBase}}/2fa/totp/disable"><input type="hidden" name="csrf" value="{{.CSRF}}">{{if .PasswordRequired}}<label>Password<input name="password" type="password" autocomplete="current-password" required></label>{{end}}<label>Authenticator or recovery code<input name="code" inputmode="numeric" autocomplete="one-time-code" required></label><button>Confirm and disable</button></form><p><a href="{{.ActionBase}}/2fa">Cancel</a></p>{{end}}
+{{if eq .Kind "two-factor-recovery-confirm"}}<p>Enter your password to generate a new set. This invalidates all unused recovery codes in your current set.</p><form method="post" action="{{.ActionBase}}/2fa/recovery-codes/regenerate"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button>Confirm and continue</button></form><p><a href="{{.ActionBase}}/2fa">Cancel</a></p>{{end}}
+{{if eq .Kind "two-factor-recovery-codes"}}<p>Each code works once. Store this set somewhere safe; the previous set is no longer valid.</p><ol class="recovery-code-list">{{range .RecoveryCodes}}<li><code>{{.}}</code></li>{{end}}</ol><button class="button" type="button" id="download-recovery-codes-return" data-return-to="{{.ActionBase}}/2fa">Download and return to two-factor settings</button>{{end}}
+{{if eq .Kind "two-factor-complete"}}{{if .RecoveryCodes}}<h2>Save your recovery codes</h2><p>Each code can be used once. Store them somewhere safe; they are shown only now.</p><ol class="recovery-code-list">{{range .RecoveryCodes}}<li><code>{{.}}</code></li>{{end}}</ol><button class="button secondary" type="button" id="download-recovery-codes">Download recovery codes</button>{{else}}<p>Your existing recovery codes are still valid.</p>{{end}}<a role="button" class="button" href="{{.ActionBase}}/">Continue to your account</a>{{end}}
+{{if eq .Kind "otp"}}<form method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>One-time code<input name="code" autocomplete="one-time-code" required></label><button>Verify</button></form>{{if .EmailOTP}}<form method="post" action="{{.ActionBase}}/signin/otp/resend"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Send a new email code</button></form>{{end}}{{end}}
+{{if eq .Kind "delete"}}<form method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Confirm your password<input name="password" type="password" autocomplete="current-password" required></label><div class="form-actions"><button>Delete account</button><a role="button" class="outline secondary" href="{{.ActionBase}}/">Cancel</a></div></form>{{end}}
+{{if eq .Kind "deleted"}}<p><a href="/">Return to home</a></p>{{end}}
+{{if eq .Kind "password"}}<form method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Current password<input name="currentPassword" type="password" autocomplete="current-password" required></label><label>New password<input name="newPassword" type="password" autocomplete="new-password" minlength="12" required></label><label>Confirm new password<input name="confirmPassword" type="password" autocomplete="new-password" minlength="12" required></label><div class="form-actions"><button>Change password</button><a role="button" class="outline secondary" href="{{.ActionBase}}/">Cancel</a></div></form>{{end}}
+{{if eq .Kind "email-change"}}<p>Current email: {{.CurrentEmail}}</p><form method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Current password<input name="password" type="password" autocomplete="current-password" required></label><label>New email<input name="email" type="email" autocomplete="email" required></label><div class="form-actions"><button>Send verification link</button><a role="button" class="outline secondary" href="{{.ActionBase}}/">Cancel</a></div></form>{{end}}
+{{if eq .Kind "email-confirm"}}<p>Confirm the new email address for this account.</p><form method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="token" value="{{.Token}}"><div class="form-actions"><button>Confirm email address</button><a role="button" class="outline secondary" href="{{.ActionBase}}/">Cancel</a></div></form>{{end}}
+{{if eq .Kind "verify"}}{{if not .Token}}{{if .NeedsVerification}}<p>Didn't receive a link? Send it again below.</p><form method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="email" value="{{.CurrentEmail}}"><button>Resend verification email</button></form>{{else}}<form method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Email<input name="email" type="email" autocomplete="email" value="{{.CurrentEmail}}" required></label><button>Send verification link</button></form>{{end}}{{end}}{{end}}
+{{if eq .Kind "signin"}}<p>New here? <a href="{{.ActionBase}}/signup">Create an account</a></p>{{end}}
+{{if eq .Kind "signup"}}<p>Already have an account? <a href="{{.ActionBase}}/signin">Sign in</a></p>{{end}}
+{{if eq .Kind "forgot"}}<p><a href="{{.ActionBase}}/signin">Return to sign in</a></p>{{end}}
+{{if eq .Kind "verify"}}<p><a href="{{.ActionBase}}/signin">Sign in</a></p>{{end}}
+{{if eq .Kind "reset"}}<p><a href="{{.ActionBase}}/signin">Return to sign in</a></p>{{end}}
+{{end}}</article></main><div id="gpp-toast-region" role="status" aria-live="polite">{{if .Message}}<div class="gpp-toast" data-kind="{{.MessageKind}}">{{.Message}}</div>{{end}}</div>
+<script>(function(){
+var region=document.getElementById("gpp-toast-region");
+if(!region)return;
+function show(toast){
+    window.requestAnimationFrame(function(){toast.classList.add("visible")});
+    window.setTimeout(function(){toast.classList.remove("visible");window.setTimeout(function(){toast.remove()},250)},4000);
+}
+region.querySelectorAll(".gpp-toast").forEach(show);
+function triggerRecoveryCodesDownload(returnTo){
+    var nodes=document.querySelectorAll(".recovery-code-list code");
+    var codes=Array.prototype.map.call(nodes,function(node){return node.textContent});
+    var contents="GPP recovery codes\nEach code can be used once. Store this file somewhere safe.\n\n"+codes.join("\n")+"\n";
+    var file=new Blob([contents],{type:"text/plain;charset=utf-8"});
+    var link=document.createElement("a");
+    link.href=URL.createObjectURL(file);
+    link.download="gpp-recovery-codes.txt";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(function(){URL.revokeObjectURL(link.href)},1000);
+    if(returnTo)window.setTimeout(function(){window.location.assign(returnTo)},1200);
+}
+var downloadRecoveryCodesButton=document.getElementById("download-recovery-codes");
+if(downloadRecoveryCodesButton)downloadRecoveryCodesButton.addEventListener("click",function(){triggerRecoveryCodesDownload("")});
+var downloadRecoveryCodesAndReturn=document.getElementById("download-recovery-codes-return");
+if(downloadRecoveryCodesAndReturn)downloadRecoveryCodesAndReturn.addEventListener("click",function(){triggerRecoveryCodesDownload(this.dataset.returnTo)});
+document.cookie.split(";").forEach(function(part){
+    var item=part.trim(),separator=item.indexOf("=");
+    if(separator<0)return;
+    var name=item.slice(0,separator);
+    if(name.indexOf("gpp_flash_")!==0)return;
+    var kind=name.slice("gpp_flash_".length),message;
+    try{message=decodeURIComponent(item.slice(separator+1).replace(/\+/g," "))}catch(_){return}
+    var toast=document.createElement("div");
+    toast.className="gpp-toast";
+    toast.dataset.kind=kind;
+    toast.textContent=message;
+    region.appendChild(toast);
+    show(toast);
+    document.cookie=name+"=; Path=/; Max-Age=0; SameSite=Lax"+(location.protocol==="https:"?"; Secure":"");
+});
+})();</script></body></html>`)
+    if err != nil { panic(err) }
+    return parsed
+}
+
+var gppAccountsPageTemplate = gppAccountsParsePageTemplate()
+
+const gppAccountsMaxBodyBytes int64 = 1 << 20
+
+func gppAccountsJoinHTTPPath(prefix string, route string) string {
+    prefix = strings.TrimRight(strings.TrimSpace(prefix), "/")
+    route = "/" + strings.TrimLeft(strings.TrimSpace(route), "/")
+    if prefix == "" { return route }
+    if route == "/" { return prefix }
+    return prefix + route
+}
+
+func gppAccountsFirstForwardedValue(value string) string {
+    values := strings.Split(value, ",")
+    if len(values) == 0 { return "" }
+    return strings.TrimSpace(values[0])
+}
+
+func gppAccountsTemplateMatchesPath(templates *htmltemplate.Template, path string) bool {
+    if templates == nil { return false }
+    value := "/" + strings.Trim(path, "/")
+    if value != "/" { value = strings.TrimSuffix(value, "/") }
+    selectedStatic := -1
+    for _, candidate := range templates.Templates() {
+        name := candidate.Name()
+        if !strings.Contains(name, "/") || !strings.HasPrefix(name, "/") { continue }
+        patternParts := strings.Split(strings.Trim(name, "/"), "/")
+        pathParts := strings.Split(strings.Trim(value, "/"), "/")
+        if len(patternParts) != len(pathParts) { continue }
+        static := 0
+        matched := true
+        for index, part := range patternParts {
+            if strings.HasPrefix(part, "{") && strings.HasSuffix(part, "}") && len(part) > 2 { continue }
+            if part != pathParts[index] { matched = false; break }
+            static++
+        }
+        if matched && static > selectedStatic { selectedStatic = static }
+    }
+    return selectedStatic >= 0
+}
+
+type gppAccountsAttempt struct {
+    Count int
+    Expires time.Time
+}
+
+var gppAccountsAttemptsMu sync.Mutex
+var gppAccountsAttempts = map[string]gppAccountsAttempt{}
+var gppAccountsAttemptsNextCleanup time.Time
+
+func gppAccountsAllowAttempt(remoteAddr string, action string, limit int, window time.Duration) bool {
+    host, _, err := stdnet.SplitHostPort(remoteAddr)
+    if err == nil { remoteAddr = host }
+    if remoteAddr == "" { remoteAddr = "unknown" }
+    now := time.Now()
+    key := action + "\x00" + remoteAddr
+    gppAccountsAttemptsMu.Lock()
+    defer gppAccountsAttemptsMu.Unlock()
+    if !now.Before(gppAccountsAttemptsNextCleanup) {
+        for existing, attempt := range gppAccountsAttempts {
+            if !now.Before(attempt.Expires) { delete(gppAccountsAttempts, existing) }
+        }
+        gppAccountsAttemptsNextCleanup = now.Add(time.Minute)
+    }
+    if len(gppAccountsAttempts) >= 8192 {
+        // Drop expired entries first, then refuse new keys rather than growing without bound.
+        if _, exists := gppAccountsAttempts[key]; !exists { return false }
+    }
+    attempt := gppAccountsAttempts[key]
+    if !now.Before(attempt.Expires) {
+        attempt = gppAccountsAttempt{Expires: now.Add(window)}
+    }
+    if attempt.Count >= limit { gppAccountsAttempts[key] = attempt; return false }
+    attempt.Count++
+    gppAccountsAttempts[key] = attempt
+    return true
+}
+
+func gppAccountsValidIdentifier(name string) bool {
+    if name == "" { return false }
+    for index, ch := range name {
+        if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_' || (index > 0 && ch >= '0' && ch <= '9') { continue }
+        return false
+    }
+    return true
+}
+
+func gppAccountsEnsureSchema(db *sql.DB, accountsTable string, sessionsTable string, tokensTable string, rolesTable string, twoFactorTable string, otpChallengesTable string, recoveryCodesTable string, jwtRefreshTable string, emailChangesTable string, rateLimitsTable string) error {
+    if db == nil { return fmt.Errorf("http: Accounts requires a database") }
+    for _, name := range []string { accountsTable, sessionsTable, tokensTable, rolesTable, twoFactorTable, otpChallengesTable, recoveryCodesTable, jwtRefreshTable, emailChangesTable, rateLimitsTable } {
+        if len(name) > 48 || !gppAccountsValidIdentifier(name) { return fmt.Errorf("http: invalid Accounts table name %q", name) }
+    }
+    names := []string{accountsTable, sessionsTable, tokensTable, rolesTable, twoFactorTable, otpChallengesTable, recoveryCodesTable, jwtRefreshTable, emailChangesTable, rateLimitsTable}
+    seenNames := map[string]bool{}
+    for _, name := range names {
+        if seenNames[name] { return fmt.Errorf("http: Accounts table names must be distinct") }
+        seenNames[name] = true
+    }
+    statements := []string{
+        fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, signup_type TEXT NOT NULL, verified INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL)", accountsTable),
+        fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL)", sessionsTable),
+        fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, purpose TEXT NOT NULL, expires_at BIGINT NOT NULL)", tokensTable),
+        fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (account_id TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY(account_id, role))", rolesTable),
+        fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (account_id TEXT PRIMARY KEY, email_enabled INTEGER NOT NULL DEFAULT 0, totp_secret TEXT NOT NULL DEFAULT '', pending_totp_secret TEXT NOT NULL DEFAULT '', totp_last_step BIGINT NOT NULL DEFAULT -1)", twoFactorTable),
+        fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, purpose TEXT NOT NULL DEFAULT 'signin', email_code_hash TEXT NOT NULL DEFAULT '', return_to TEXT NOT NULL DEFAULT '/', expires_at BIGINT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL)", otpChallengesTable),
+        fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (account_id TEXT NOT NULL, code_hash TEXT NOT NULL, created_at BIGINT NOT NULL, PRIMARY KEY(account_id, code_hash))", recoveryCodesTable),
+        fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (token_hash TEXT PRIMARY KEY, family_id TEXT NOT NULL, account_id TEXT NOT NULL, expires_at BIGINT NOT NULL, used_at BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL)", jwtRefreshTable),
+        fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, new_email TEXT NOT NULL, expires_at BIGINT NOT NULL, created_at BIGINT NOT NULL)", emailChangesTable),
+        fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (key_hash TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires_at BIGINT NOT NULL)", rateLimitsTable),
+        fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s_account_idx ON %s(account_id)", sessionsTable, sessionsTable),
+        fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s_account_idx ON %s(account_id)", tokensTable, tokensTable),
+        fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s_account_idx ON %s(account_id)", otpChallengesTable, otpChallengesTable),
+        fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s_family_idx ON %s(family_id)", jwtRefreshTable, jwtRefreshTable),
+        fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s_account_idx ON %s(account_id)", jwtRefreshTable, jwtRefreshTable),
+        fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s_account_idx ON %s(account_id)", emailChangesTable, emailChangesTable),
+        fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s_expiry_idx ON %s(expires_at)", rateLimitsTable, rateLimitsTable),
+    }
+    for _, statement := range statements {
+        if _, err := db.Exec(statement); err != nil { return fmt.Errorf("http: create Accounts schema: %w", err) }
+    }
+    if _, err := db.Exec(fmt.Sprintf("DELETE FROM %s WHERE expires_at<=$1", sessionsTable), time.Now().Unix()); err != nil { return fmt.Errorf("http: prune expired Accounts sessions: %w", err) }
+    if _, err := db.Exec(fmt.Sprintf("DELETE FROM %s WHERE expires_at<=$1", tokensTable), time.Now().Unix()); err != nil { return fmt.Errorf("http: prune expired Accounts tokens: %w", err) }
+    if _, err := db.Exec(fmt.Sprintf("DELETE FROM %s WHERE expires_at<=$1", otpChallengesTable), time.Now().Unix()); err != nil { return fmt.Errorf("http: prune expired Accounts OTP challenges: %w", err) }
+    if _, err := db.Exec(fmt.Sprintf("DELETE FROM %s WHERE expires_at<=$1", jwtRefreshTable), time.Now().Unix()); err != nil { return fmt.Errorf("http: prune expired Accounts JWT refresh tokens: %w", err) }
+    if _, err := db.Exec(fmt.Sprintf("DELETE FROM %s WHERE expires_at<=$1", emailChangesTable), time.Now().Unix()); err != nil { return fmt.Errorf("http: prune expired Accounts email changes: %w", err) }
+    if _, err := db.Exec(fmt.Sprintf("DELETE FROM %s WHERE expires_at<=$1", rateLimitsTable), time.Now().Unix()); err != nil { return fmt.Errorf("http: prune expired Accounts rate limits: %w", err) }
+    return nil
+}
+
+func gppAccountsAllowStoredAttempt(db *sql.DB, table string, action string, identifier string, limit int, window time.Duration) (bool, error) {
+    now := time.Now().Unix()
+    keyHash := gppAccountsTokenHash(action + "\x00" + identifier)
+    expires := time.Now().Add(window).Unix()
+    if _, err := db.Exec(fmt.Sprintf("DELETE FROM %s WHERE expires_at<=$1", table), now); err != nil { return false, err }
+    var attempts int
+    err := db.QueryRow(fmt.Sprintf("INSERT INTO %s (key_hash,attempts,expires_at) VALUES ($1,1,$2) ON CONFLICT(key_hash) DO UPDATE SET attempts=CASE WHEN expires_at<=$3 THEN 1 WHEN attempts<$4 THEN attempts+1 ELSE attempts END, expires_at=CASE WHEN expires_at<=$3 THEN $2 ELSE expires_at END RETURNING attempts", table), keyHash, expires, now, limit).Scan(&attempts)
+    if err != nil { return false, err }
+    return attempts <= limit, nil
+}
+
+func gppAccountsRandomToken(size int) (string, error) {
+    value := make([]byte, size)
+    if _, err := rand.Read(value); err != nil { return "", err }
+    return base64.RawURLEncoding.EncodeToString(value), nil
+}
+
+func gppAccountsTokenHash(value string) string {
+    digest := sha256.Sum256([]byte(value))
+    return hex.EncodeToString(digest[:])
+}
+
+func gppAccountsSignJWT(key []byte, claims gppAccountsJWTClaims) (string, error) {
+    header, err := stdjson.Marshal(gppAccountsJWTHeader{Algorithm: "HS256", Type: "JWT"})
+    if err != nil { return "", err }
+    payload, err := stdjson.Marshal(claims)
+    if err != nil { return "", err }
+    unsigned := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payload)
+    mac := hmac.New(sha256.New, key)
+    _, _ = mac.Write([]byte(unsigned))
+    return unsigned + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
+}
+
+func gppAccountsParseJWT(key []byte, token string, issuer string, audience string, now time.Time) (gppAccountsJWTClaims, error) {
+    var claims gppAccountsJWTClaims
+    parts := strings.Split(token, ".")
+    if len(parts) != 3 { return claims, fmt.Errorf("invalid JWT") }
+    headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
+    if err != nil { return claims, fmt.Errorf("invalid JWT") }
+    var header gppAccountsJWTHeader
+    if err := stdjson.Unmarshal(headerBytes, &header); err != nil || header.Algorithm != "HS256" || header.Type != "JWT" { return claims, fmt.Errorf("invalid JWT") }
+    signature, err := base64.RawURLEncoding.DecodeString(parts[2])
+    if err != nil { return claims, fmt.Errorf("invalid JWT") }
+    mac := hmac.New(sha256.New, key)
+    _, _ = mac.Write([]byte(parts[0] + "." + parts[1]))
+    if subtle.ConstantTimeCompare(signature, mac.Sum(nil)) != 1 { return claims, fmt.Errorf("invalid JWT") }
+    payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+    if err != nil || stdjson.Unmarshal(payload, &claims) != nil { return claims, fmt.Errorf("invalid JWT") }
+    nowUnix := now.Unix()
+    if claims.Issuer != issuer || claims.Audience != audience || claims.Subject == "" || claims.SessionID == "" || claims.JWTID == "" || claims.IssuedAt > nowUnix+30 || claims.ExpiresAt <= nowUnix || claims.ExpiresAt <= claims.IssuedAt {
+        return gppAccountsJWTClaims{}, fmt.Errorf("invalid JWT")
+    }
+    return claims, nil
+}
+
+func gppAccountsOTPHash(key []byte, accountID string, purpose string, value string) string {
+    mac := hmac.New(sha256.New, key)
+    mac.Write([]byte(accountID + "\x00" + purpose + "\x00" + value))
+    return hex.EncodeToString(mac.Sum(nil))
+}
+
+func gppAccountsSealTOTPSecret(key []byte, accountID string, secret string) (string, error) {
+    if len(key) < 32 { return "", fmt.Errorf("http: OTP encryption key must contain at least 32 bytes") }
+    block, err := aes.NewCipher(key[:32])
+    if err != nil { return "", err }
+    gcm, err := cipher.NewGCM(block)
+    if err != nil { return "", err }
+    nonce := make([]byte, gcm.NonceSize())
+    if _, err := rand.Read(nonce); err != nil { return "", err }
+    sealed := gcm.Seal(nil, nonce, []byte(secret), []byte("gpp/exp/http.Accounts.totp:"+accountID))
+    return base64.RawURLEncoding.EncodeToString(append(nonce, sealed...)), nil
+}
+
+func gppAccountsOpenTOTPSecret(key []byte, accountID string, encoded string) (string, error) {
+    if len(key) < 32 { return "", fmt.Errorf("http: OTP encryption key must contain at least 32 bytes") }
+    payload, err := base64.RawURLEncoding.DecodeString(encoded)
+    if err != nil { return "", err }
+    block, err := aes.NewCipher(key[:32])
+    if err != nil { return "", err }
+    gcm, err := cipher.NewGCM(block)
+    if err != nil { return "", err }
+    if len(payload) < gcm.NonceSize() { return "", fmt.Errorf("http: invalid encrypted TOTP secret") }
+    secret, err := gcm.Open(nil, payload[:gcm.NonceSize()], payload[gcm.NonceSize():], []byte("gpp/exp/http.Accounts.totp:"+accountID))
+    if err != nil { return "", fmt.Errorf("http: cannot decrypt TOTP secret") }
+    return string(secret), nil
+}
+
+func gppAccountsNewEmailOTP() (string, error) {
+    value, err := rand.Int(rand.Reader, big.NewInt(1000000))
+    if err != nil { return "", err }
+    return fmt.Sprintf("%06d", value.Int64()), nil
+}
+
+func gppAccountsNewTOTPSecret() (string, error) {
+    secret := make([]byte, 20)
+    if _, err := rand.Read(secret); err != nil { return "", err }
+    return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(secret), nil
+}
+
+func gppAccountsTOTP(secret []byte, step int64) string {
+    var counter [8]byte
+    binary.BigEndian.PutUint64(counter[:], uint64(step))
+    mac := hmac.New(sha1.New, secret)
+    mac.Write(counter[:])
+    digest := mac.Sum(nil)
+    offset := int(digest[len(digest)-1] & 0x0f)
+    value := binary.BigEndian.Uint32(digest[offset:offset+4]) & 0x7fffffff
+    return fmt.Sprintf("%06d", value%1000000)
+}
+
+func gppAccountsVerifyTOTP(secret []byte, code string, now time.Time, lastStep int64) (int64, bool) {
+    if len(code) != 6 { return 0, false }
+    for _, character := range code { if character < '0' || character > '9' { return 0, false } }
+    currentStep := now.Unix() / 30
+    for step := currentStep - 1; step <= currentStep+1; step++ {
+        if step <= lastStep { continue }
+        if subtle.ConstantTimeCompare([]byte(gppAccountsTOTP(secret, step)), []byte(code)) == 1 { return step, true }
+    }
+    return 0, false
+}
+
+func gppAccountsNewRecoveryCodes() ([]string, error) {
+    codes := make([]string, 10)
+    for index := range codes {
+        code, err := gppAccountsRandomToken(9)
+        if err != nil { return nil, err }
+        codes[index] = strings.ToUpper(code)
+    }
+    return codes, nil
+}
+
+func gppAccountsPasswordHash(password string) (string, error) {
+    const iterations = 600000
+    salt := make([]byte, 16)
+    if _, err := rand.Read(salt); err != nil { return "", err }
+    derived, err := pbkdf2.Key(sha256.New, password, salt, iterations, 32)
+    if err != nil { return "", err }
+    return fmt.Sprintf("pbkdf2-sha256$%d$%s$%s", iterations, base64.RawURLEncoding.EncodeToString(salt), base64.RawURLEncoding.EncodeToString(derived)), nil
+}
+
+func gppAccountsVerifyPassword(password string, encoded string) bool {
+    parts := strings.Split(encoded, "$")
+    if len(parts) != 4 || parts[0] != "pbkdf2-sha256" { return false }
+    iterations, err := strconv.Atoi(parts[1])
+    if err != nil || iterations < 100000 || iterations > 2000000 { return false }
+    salt, saltErr := base64.RawURLEncoding.DecodeString(parts[2])
+    expected, keyErr := base64.RawURLEncoding.DecodeString(parts[3])
+    if saltErr != nil || keyErr != nil || len(expected) != 32 { return false }
+    actual, err := pbkdf2.Key(sha256.New, password, salt, iterations, 32)
+    return err == nil && subtle.ConstantTimeCompare(actual, expected) == 1
+}
+
+func gppAccountsSafeLocalPath(candidate string) (string, bool) {
+    if candidate == "" || !strings.HasPrefix(candidate, "/") || strings.HasPrefix(candidate, "//") || strings.ContainsAny(candidate, "\\\r\n") { return "", false }
+    parsed, err := url.Parse(candidate)
+    if err != nil || parsed.IsAbs() || parsed.Host != "" || parsed.User != nil { return "", false }
+    decodedPath, err := url.PathUnescape(parsed.EscapedPath())
+    if err != nil || strings.HasPrefix(decodedPath, "//") || strings.ContainsAny(decodedPath, "\\\r\n") { return "", false }
+    return parsed.RequestURI(), true
+}
+
+func gppAccountsEffectivePort(parsed *url.URL) string {
+    if port := parsed.Port(); port != "" { return port }
+    if strings.EqualFold(parsed.Scheme, "https") { return "443" }
+    return "80"
+}
+
+func gppAccountsSameOrigin(baseURL string, candidate string) bool {
+    expected, expectedErr := url.Parse(strings.TrimSpace(baseURL))
+    actual, actualErr := url.Parse(strings.TrimSpace(candidate))
+    if expectedErr != nil || actualErr != nil || expected == nil || actual == nil { return false }
+    if (expected.Scheme != "http" && expected.Scheme != "https") || actual.Scheme == "" || actual.Host == "" || expected.Host == "" || expected.User != nil || actual.User != nil { return false }
+    return strings.EqualFold(expected.Scheme, actual.Scheme) && strings.EqualFold(expected.Hostname(), actual.Hostname()) && gppAccountsEffectivePort(expected) == gppAccountsEffectivePort(actual)
+}
+
+func gppAccountsRequestOrigin(ctx *gpphttp.Context) string {
+    if ctx == nil || ctx.Request == nil || ctx.Request.Host == "" { return "" }
+    scheme := "http"
+    if ctx.Request.TLS != nil {
+        scheme = "https"
+    } else {
+        requestScheme := ""
+        if ctx.Request.URL != nil { requestScheme = strings.ToLower(ctx.Request.URL.Scheme) }
+        if requestScheme == "http" || requestScheme == "https" {
+            scheme = requestScheme
+        } else {
+            switch strings.ToLower(gppAccountsFirstForwardedValue(ctx.Request.Header.Get("X-Forwarded-Proto"))) {
+            case "http": scheme = "http"
+            case "https": scheme = "https"
+            default:
+                if base, err := url.Parse(ctx.BaseURL); err == nil && (base.Scheme == "http" || base.Scheme == "https") { scheme = base.Scheme }
+            }
+        }
+    }
+    return scheme + "://" + ctx.Request.Host
+}
+
+func gppAccountsPage(ctx *gpphttp.Context, data gppAccountsPageData) error {
+    return gppAccountsPageAt(ctx, data, ctx.Request.URL.Path)
+}
+
+func gppAccountsPageAt(ctx *gpphttp.Context, data gppAccountsPageData, templatePath string) error {
+    ctx.Response.Header().Set("Cache-Control", "no-store")
+    ctx.Response.Header().Set("Referrer-Policy", "no-referrer")
+    if ctx.Templates != nil && gppAccountsTemplateMatchesPath(ctx.Templates, templatePath) {
+        return ctx.HTML(stdhttp.StatusOK, data, templatePath)
+    }
+    var body strings.Builder
+    if err := gppAccountsPageTemplate.Execute(&body, data); err != nil { return err }
+    if !ctx.Written {
+        ctx.Response.Header().Set("Content-Type", "text/html; charset=utf-8")
+        ctx.Response.WriteHeader(stdhttp.StatusOK)
+        ctx.Status = stdhttp.StatusOK
+        ctx.Written = true
+    }
+    _, err := ctx.Response.Write([]byte(body.String()))
+    return err
+}
+
+func gppAccountsHTMLRequest(ctx *gpphttp.Context) bool {
+    accept := strings.ToLower(ctx.Request.Header.Get("Accept"))
+    return strings.Contains(accept, "text/html")
+}
+
+func gppAccountsQRCodeDataURL(value string) (string, error) {
+    encoded, err := qrcode.Encode(value, qrcode.M, qrcode.Auto)
+    if err != nil { return "", err }
+    dimension := encoded.Bounds().Dx()
+    size := (dimension + 8) * 6
+    scaled, err := barcode.Scale(encoded, size, size)
+    if err != nil { return "", err }
+    var output bytes.Buffer
+    if err := png.Encode(&output, scaled); err != nil { return "", err }
+    return "data:image/png;base64," + base64.StdEncoding.EncodeToString(output.Bytes()), nil
+}
+
+func gppAccountsEmailURL(baseURL string, path string) string {
+    base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+    if base == "" { return "" }
+    return base + path
+}
+
+func gppAccountsPublicBaseURL(ctx *gpphttp.Context) string {
+    if ctx == nil { return "" }
+    if baseURL := strings.TrimSpace(ctx.BaseURL); baseURL != "" { return strings.TrimRight(baseURL, "/") }
+    return strings.TrimRight(gppAccountsRequestOrigin(ctx), "/")
+}
+
+// Accounts provides mountable sign-up, sign-in, verification, and recovery routes.
+class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
+    db *sql.DB
+    accountsTable string
+    sessionsTable string
+    tokensTable string
+    rolesTable string
+    twoFactorTable string
+    otpChallengesTable string
+    recoveryCodesTable string
+    signupTypes []string
+    signInRedirect string
+    signUpRedirect string
+    sessionCookie *CookieOptions
+    jwtKey []byte
+    jwt *gppAccountsJWTConfig
+    jwtRefreshTable string
+    emailChangesTable string
+    rateLimitsTable string
+    emailOTP bool
+    allowEmailChange bool
+    totp bool
+    requireTwoFactor bool
+    otpKey []byte
+    mountPath string
+    func init(db *sql.DB,
+        accountsTable string = "accounts",
+        sessionsTable string = "account_sessions",
+        tokensTable string = "account_tokens",
+        rolesTable string = "account_roles",
+        twoFactorTable string = "account_two_factor",
+        otpChallengesTable string = "account_otp_challenges",
+        recoveryCodesTable string = "account_recovery_codes",
+        signupTypes []string = []string{"person"},
+        signInRedirect string = "",
+        signUpRedirect string = "",
+        sessionCookie *CookieOptions = nil,
+        jwtKey string = "",
+        jwtRefreshTable string = "account_jwt_refresh_tokens",
+        emailOTP bool = false,
+        allowEmailChange bool = false,
+        totp bool = false,
+        requireTwoFactor bool = false,
+        otpKey string = "",
+        emailChangesTable string = "account_email_changes",
+        rateLimitsTable string = "account_rate_limits",
+    ) {
+        this.db = db
+        this.accountsTable = accountsTable
+        this.sessionsTable = sessionsTable
+        this.tokensTable = tokensTable
+        this.rolesTable = rolesTable
+        this.twoFactorTable = twoFactorTable
+        this.otpChallengesTable = otpChallengesTable
+        this.recoveryCodesTable = recoveryCodesTable
+        this.signupTypes = signupTypes
+        this.signInRedirect = signInRedirect
+        this.signUpRedirect = signUpRedirect
+        this.sessionCookie = sessionCookie
+        this.jwtKey = []byte(jwtKey)
+        this.jwtRefreshTable = jwtRefreshTable
+        this.emailOTP = emailOTP
+        this.allowEmailChange = allowEmailChange
+        this.totp = totp
+        this.requireTwoFactor = requireTwoFactor
+        this.otpKey = []byte(otpKey)
+        this.emailChangesTable = emailChangesTable
+        this.rateLimitsTable = rateLimitsTable
+        this.mountPath = "/account"
+    }
+
+    func _afterInit() {
+        if this.sessionCookie == nil { this.sessionCookie = CookieOptions() }
+        if this.sessionCookie.Name == "" { panic("http: Accounts session cookie name cannot be empty") }
+        if !strings.HasPrefix(this.sessionCookie.Path, "/") { panic("http: Accounts session cookie path must begin with /") }
+        if this.sessionCookie.MaxAge <= 0 { panic("http: Accounts session cookie maxAge must be positive") }
+        switch strings.ToLower(this.sessionCookie.SameSite) {
+        case "", "lax", "strict", "none":
+        default: panic("http: Accounts session cookie sameSite must be Lax, Strict, or None")
+        }
+        if this.requireTwoFactor && !this.emailOTP && !this.totp { panic("http: requireTwoFactor needs emailOTP or totp enabled") }
+        if (this.emailOTP || this.totp) && len(this.otpKey) < 32 { panic("http: emailOTP and totp require an otpKey of at least 32 bytes") }
+        if len(this.jwtKey) > 0 {
+            if len(this.jwtKey) < 32 { panic("http: JWT key must contain at least 32 bytes") }
+            this.jwt = &gppAccountsJWTConfig{
+                SigningKey: append([]byte{}, this.jwtKey...),
+                Issuer: "gpp/exp/http.Accounts",
+                Audience: "gpp/exp/http.Accounts",
+                AccessTTL: 15 * time.Minute,
+                RefreshTTL: 30 * 24 * time.Hour,
+            }
+        }
+        gppAccountsEnsureSchema(this.db, this.accountsTable, this.sessionsTable, this.tokensTable, this.rolesTable, this.twoFactorTable, this.otpChallengesTable, this.recoveryCodesTable, this.jwtRefreshTable, this.emailChangesTable, this.rateLimitsTable)
+        gppAccountsValidateTypes(this.signupTypes)
+    }
+
+    func _setMountPath(path string) @{std.Hook} {
+        this.mountPath = strings.TrimRight(path, "/")
+    }
+
+    func _signInPath() string @{std.Hook} {
+        return gppAccountsJoinHTTPPath(this.mountPath, "/signin")
+    }
+
+    func _signInRedirectPath() string @{std.Hook} {
+        if strings.TrimSpace(this.signInRedirect) != "" { return this.signInRedirect }
+        mountPath := strings.TrimRight(strings.TrimSpace(this.mountPath), "/")
+        if mountPath == "" { return "/" }
+        return mountPath + "/"
+    }
+
+    func _signUpRedirectPath(email string) string @{std.Hook} {
+        if strings.TrimSpace(this.signUpRedirect) != "" { return this.signUpRedirect }
+        return gppAccountsJoinHTTPPath(this.mountPath, "/verify") + "?notice=signup&email=" + url.QueryEscape(email)
+    }
+
+    func _twoFactorPath() string @{std.Hook} {
+        return gppAccountsJoinHTTPPath(this.mountPath, "/2fa")
+    }
+
+    func _requiresPasswordConfirmation(ctx *gpphttp.Context) bool @{std.Hook} {
+        if ctx.Session == nil || ctx.Session.CreatedAt.IsZero() { return true }
+        elapsed := time.Since(ctx.Session.CreatedAt)
+        return elapsed < 0 || elapsed > 10*time.Minute
+    }
+
+    func _renderTwoFactorPage(ctx *gpphttp.Context, message string = "", messageKind string = "", recoveryCodes []string = nil, pageKind string = "two-factor") error {
+        if err := this._prepareRequest(ctx); err != nil { return err }
+        emailEnabled, activeSecret, pendingSecret, _, err := this._factorState(ctx.Account.ID)
+        if err != nil { return err }
+        pendingText := ""
+        pendingURL := ""
+        pendingQRCode := ""
+        if pendingSecret != "" && activeSecret == "" && pageKind == "two-factor-totp" {
+            pendingText, err = gppAccountsOpenTOTPSecret(this.otpKey, ctx.Account.ID, pendingSecret)
+            if err != nil { return err }
+            parsedBase, _ := url.Parse(ctx.BaseURL)
+            issuer := parsedBase.Hostname()
+            if issuer == "" { issuer = "GPP" }
+            label := url.PathEscape(issuer + ":" + ctx.Account.Email)
+            pendingURL = "otpauth://totp/" + label + "?secret=" + url.QueryEscape(pendingText) + "&issuer=" + url.QueryEscape(issuer) + "&algorithm=SHA1&digits=6&period=30"
+            pendingQRCode, err = gppAccountsQRCodeDataURL(pendingURL)
+            if err != nil { return err }
+        }
+        csrf := ctx.CSRFToken
+        if csrf == "" && ctx.Request.Form != nil { csrf = ctx.Request.Form.Get("csrf") }
+        var recoveryCount int
+        if err := this.db.QueryRow(fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE account_id=$1", this.recoveryCodesTable), ctx.Account.ID).Scan(&recoveryCount); err != nil { return err }
+        title := "Two-factor authentication"
+        if pageKind == "two-factor-complete" { title = "Two-factor authentication enabled" }
+        if pageKind == "two-factor-recovery-confirm" { title = "Confirm your password" }
+        if pageKind == "two-factor-recovery-codes" { title = "Recovery codes updated" }
+        if pageKind == "two-factor-totp" { title = "Authenticator app" }
+        if pageKind == "two-factor-disable-email" { title = "Disable email OTP" }
+        if pageKind == "two-factor-disable-totp" { title = "Disable authenticator app" }
+        page := gppAccountsPageData{
+            Title: title,
+            Kind: pageKind,
+            ActionBase: this.mountPath,
+            CSRF: csrf,
+            CurrentEmail: ctx.Account.Email,
+            Message: message,
+            MessageKind: messageKind,
+            EmailOTPAvailable: this.emailOTP,
+            EmailOTPEnabled: emailEnabled,
+            TOTPAvailable: this.totp,
+            TOTPEnabled: activeSecret != "",
+            TOTPEnrollmentPending: pendingSecret != "",
+            TOTPSecret: pendingText,
+            TOTPURL: pendingURL,
+            TOTPQRCode: htmltemplate.URL(pendingQRCode),
+            RecoveryCodes: recoveryCodes,
+            PasswordRequired: this._requiresPasswordConfirmation(ctx),
+            TwoFactorRequired: this.requireTwoFactor,
+        }
+        page.RecoveryCodesRemaining = recoveryCount
+        return gppAccountsPageAt(ctx, page, this._twoFactorPath())
+    }
+
+    func _twoFactorFailure(ctx *gpphttp.Context, status int, message string) error {
+        if gppAccountsHTMLRequest(ctx) { return this._renderTwoFactorPage(ctx, message, "error") }
+        return ctx.Text(status, message)
+    }
+
+    func _twoFactorFailurePage(ctx *gpphttp.Context, status int, message string, pageKind string) error {
+        if gppAccountsHTMLRequest(ctx) { return this._renderTwoFactorPage(ctx, message, "error", nil, pageKind) }
+        return ctx.Text(status, message)
+    }
+
+    func _allowsSetupPath(path string) bool @{std.Hook} {
+        base := this._twoFactorPath()
+        return path == base || strings.HasPrefix(path, base+"/")
+    }
+
+    func _beforeSignup(ctx *gpphttp.Context, request *SignupRequest) error @{std.Hook} { return nil }
+    func _afterSignup(ctx *gpphttp.Context, account *gpphttp.Account, request *SignupRequest) (string, error) @{std.Hook} { return "", nil }
+    func _afterSignin(ctx *gpphttp.Context, account *gpphttp.Account) (string, error) @{std.Hook} { return "", nil }
+    func _afterSignout(ctx *gpphttp.Context, account *gpphttp.Account) error @{std.Hook} { return nil }
+    func _notify(email string, action string, data map[string]any) error {
+        return fmt.Errorf("http: Accounts _notify hook is not implemented")
+    }
+
+    func flashFormError(ctx *gpphttp.Context, message string) error {
+        if err := ctx.Flash("error", message); err != nil { return err }
+        ctx.Redirect(gppAccountsJoinHTTPPath(this.mountPath, "/password"), stdhttp.StatusSeeOther)
+        return nil
+    }
+    func _afterForgot(ctx *gpphttp.Context, account *gpphttp.Account, resetURL string) error @{std.Hook} { return nil }
+    func _afterPasswordChange(ctx *gpphttp.Context, account *gpphttp.Account) error @{std.Hook} { return nil }
+    func _beforeDeleteAccount(ctx *gpphttp.Context, account *gpphttp.Account) error @{std.Hook} { return nil }
+    func _deleteAccountData(ctx *gpphttp.Context, account *gpphttp.Account, exec gppsql.Executor) error @{std.Hook} { return nil }
+    func _afterDeleteAccount(ctx *gpphttp.Context, account *gpphttp.Account) error @{std.Hook} { return nil }
+    func _authorize(ctx *gpphttp.Context, account *gpphttp.Account, role string) (bool, error) @{std.Hook} {
+        if role == "" { return true, nil }
+        return account.HasRole(role), nil
+    }
+
+    func _loadRoles(account *gpphttp.Account) error {
+        rows, err := this.db.Query(fmt.Sprintf("SELECT role FROM %s WHERE account_id=$1 ORDER BY role", this.rolesTable), account.ID)
+        if err != nil { return err }
+        defer rows.Close()
+        roles := []string{}
+        for rows.Next() {
+            var role string
+            if err := rows.Scan(&role); err != nil { return err }
+            roles = append(roles, role)
+        }
+        if err := rows.Err(); err != nil { return err }
+        account.Roles = roles
+        return nil
+    }
+
+    func _authenticate(ctx *gpphttp.Context) (*gpphttp.Account, error) @{std.Hook} {
+        authorization := strings.TrimSpace(ctx.Request.Header.Get("Authorization"))
+        if strings.HasPrefix(strings.ToLower(authorization), "bearer ") {
+            return this._authenticateBearer(ctx, strings.TrimSpace(authorization[len("Bearer "):]))
+        }
+        cookie, err := ctx.Request.Cookie(this.sessionCookie.Name)
+        if err != nil || cookie.Value == "" { return nil, nil }
+        account := gpphttp.Account{}
+        var verified int
+        var createdAt int64
+        var expiresAt int64
+        err = this.db.QueryRow(fmt.Sprintf("SELECT a.id, a.email, a.signup_type, a.verified, s.created_at, s.expires_at FROM %s s JOIN %s a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>$2", this.sessionsTable, this.accountsTable), gppAccountsTokenHash(cookie.Value), time.Now().Unix()).Scan(&account.ID, &account.Email, &account.SignupType, &verified, &createdAt, &expiresAt)
+        if err == sql.ErrNoRows { return nil, nil }
+        if err != nil { return nil, err }
+        account.Verified = verified != 0
+        if err := this._loadRoles(&account); err != nil { return nil, err }
+        var emailOTPEnabled int
+        var totpEnabled int
+        factorErr := this.db.QueryRow(fmt.Sprintf("SELECT email_enabled, CASE WHEN totp_secret<>'' THEN 1 ELSE 0 END FROM %s WHERE account_id=$1", this.twoFactorTable), account.ID).Scan(&emailOTPEnabled, &totpEnabled)
+        if factorErr != nil && factorErr != sql.ErrNoRows { return nil, factorErr }
+        setupOnly := this.requireTwoFactor && emailOTPEnabled == 0 && totpEnabled == 0
+        ctx.Session = &gpphttp.Session{CreatedAt: time.Unix(createdAt, 0), ExpiresAt: time.Unix(expiresAt, 0), SetupOnly: setupOnly}
+        return &account, nil
+    }
+
+    func _authenticateBearer(ctx *gpphttp.Context, token string) (*gpphttp.Account, error) @{std.Hook} {
+        if this.jwt == nil || token == "" { return nil, nil }
+        subject, familyID, issuedAt, accessExpires, err := this._verifyJWT(token)
+        if err != nil { return nil, nil }
+        var accountID string
+        var familyExpires int64
+        err = this.db.QueryRow(fmt.Sprintf("SELECT account_id, expires_at FROM %s WHERE family_id=$1 AND used_at=0 AND expires_at>$2 ORDER BY created_at DESC LIMIT 1", this.jwtRefreshTable), familyID, time.Now().Unix()).Scan(&accountID, &familyExpires)
+        if err == sql.ErrNoRows { return nil, nil }
+        if err != nil { return nil, err }
+        if accountID != subject { return nil, nil }
+        account := gpphttp.Account{}
+        var verified int
+        err = this.db.QueryRow(fmt.Sprintf("SELECT id,email,signup_type,verified FROM %s WHERE id=$1", this.accountsTable), accountID).Scan(&account.ID, &account.Email, &account.SignupType, &verified)
+        if err == sql.ErrNoRows { return nil, nil }
+        if err != nil { return nil, err }
+        if verified == 0 { return nil, nil }
+        account.Verified = true
+        if err := this._loadRoles(&account); err != nil { return nil, err }
+        var emailOTPEnabled int
+        var totpEnabled int
+        factorErr := this.db.QueryRow(fmt.Sprintf("SELECT email_enabled, CASE WHEN totp_secret<>'' THEN 1 ELSE 0 END FROM %s WHERE account_id=$1", this.twoFactorTable), account.ID).Scan(&emailOTPEnabled, &totpEnabled)
+        if factorErr != nil && factorErr != sql.ErrNoRows { return nil, factorErr }
+        setupOnly := this.requireTwoFactor && emailOTPEnabled == 0 && totpEnabled == 0
+        if familyExpires < accessExpires { accessExpires = familyExpires }
+        ctx.Session = &gpphttp.Session{CreatedAt: time.Unix(issuedAt, 0), ExpiresAt: time.Unix(accessExpires, 0), SetupOnly: setupOnly, Bearer: true}
+        return &account, nil
+    }
+
+    func _verifyJWT(token string) (string, string, int64, int64, error) @{std.Hook} {
+        if this.jwt == nil { return "", "", 0, 0, fmt.Errorf("http: JWT is disabled") }
+        claims, err := gppAccountsParseJWT(this.jwt.SigningKey, token, this.jwt.Issuer, this.jwt.Audience, time.Now())
+        if err != nil { return "", "", 0, 0, err }
+        return claims.Subject, claims.SessionID, claims.IssuedAt, claims.ExpiresAt, nil
+    }
+
+    func _noContent(ctx *gpphttp.Context) error @{std.Hook} {
+        if !ctx.Written {
+            ctx.Response.WriteHeader(stdhttp.StatusNoContent)
+            ctx.Status = stdhttp.StatusNoContent
+            ctx.Written = true
+        }
+        return nil
+    }
+
+    func _jwtResponse(account *gpphttp.Account, familyID string, familyExpires int64) (string, string, int64, error) {
+        refreshToken, err := gppAccountsRandomToken(32)
+        if err != nil { return "", "", 0, err }
+        jwtID, err := gppAccountsRandomToken(16)
+        if err != nil { return "", "", 0, err }
+        now := time.Now()
+        accessExpiry := now.Add(this.jwt.AccessTTL)
+        if time.Unix(familyExpires, 0).Before(accessExpiry) { accessExpiry = time.Unix(familyExpires, 0) }
+        claims := gppAccountsJWTClaims{Issuer: this.jwt.Issuer, Subject: account.ID, Audience: this.jwt.Audience, IssuedAt: now.Unix(), ExpiresAt: accessExpiry.Unix(), JWTID: jwtID, SessionID: familyID}
+        accessToken, err := gppAccountsSignJWT(this.jwt.SigningKey, claims)
+        if err != nil { return "", "", 0, err }
+        _, err = this.db.Exec(fmt.Sprintf("INSERT INTO %s (token_hash,family_id,account_id,expires_at,used_at,created_at) VALUES ($1,$2,$3,$4,0,$5)", this.jwtRefreshTable), gppAccountsTokenHash(refreshToken), familyID, account.ID, familyExpires, now.Unix())
+        if err != nil { return "", "", 0, err }
+        return accessToken, refreshToken, int64(accessExpiry.Sub(now).Seconds()), nil
+    }
+
+    func _storeJWTChallenge(accountID string, email string, sendEmail bool) (string, error) {
+        challengeToken, err := gppAccountsRandomToken(32)
+        if err != nil { return "", err }
+        emailCodeHash := ""
+        code := ""
+        if sendEmail {
+            code, err = gppAccountsNewEmailOTP()
+            if err != nil { return "", err }
+            emailCodeHash = gppAccountsOTPHash(this.otpKey, accountID, "email-jwt", code)
+        }
+        expiry := time.Now().Add(10 * time.Minute).Unix()
+        if _, err := this.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE expires_at<=$1", this.otpChallengesTable), time.Now().Unix()); err != nil { return "", err }
+        _, err = this.db.Exec(fmt.Sprintf("INSERT INTO %s (token_hash,account_id,purpose,email_code_hash,return_to,expires_at,created_at) VALUES ($1,$2,'jwt',$3,'',$4,$5)", this.otpChallengesTable), gppAccountsTokenHash(challengeToken), accountID, emailCodeHash, expiry, time.Now().Unix())
+        if err != nil { return "", err }
+        if sendEmail {
+            if err := gppAccountsNotify(this, email, "accounts.signin-otp", map[string]any{"Code": code, "ExpiresIn": "10 minutes"}); err != nil {
+                _, _ = this.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE token_hash=$1", this.otpChallengesTable), gppAccountsTokenHash(challengeToken))
+                return "", err
+            }
+        }
+        return challengeToken, nil
+    }
+
+    func _prepareRequest(ctx *gpphttp.Context) error @{std.Hook} {
+        if ctx.CSRFToken != "" || (ctx.Session != nil && ctx.Session.Bearer) { return nil }
+        authorization := strings.TrimSpace(ctx.Request.Header.Get("Authorization"))
+        account, err := this._authenticate(ctx)
+        if err != nil { return err }
+        ctx.Account = account
+        if strings.HasPrefix(strings.ToLower(authorization), "bearer ") { return nil }
+        cookie, err := ctx.Request.Cookie("gpp_csrf")
+        if err == nil && cookie.Value != "" { ctx.CSRFToken = cookie.Value; return nil }
+        token, err := gppAccountsRandomToken(32)
+        if err != nil { return err }
+        this._setCookie(ctx, "gpp_csrf", token, "/", time.Now().Add(24*time.Hour), 86400)
+        ctx.CSRFToken = token
+        return nil
+    }
+
+    func _secureRequest(ctx *gpphttp.Context) bool {
+        if ctx.Request.TLS != nil { return true }
+        forwardedProto := gppAccountsFirstForwardedValue(ctx.Request.Header.Get("X-Forwarded-Proto"))
+        if strings.EqualFold(forwardedProto, "https") { return true }
+        if strings.EqualFold(forwardedProto, "http") { return false }
+        parsed, err := url.Parse(ctx.BaseURL)
+        return err == nil && strings.EqualFold(parsed.Scheme, "https")
+    }
+
+    func _cookieSecure(ctx *gpphttp.Context) bool {
+        return this.sessionCookie.Secure || this._secureRequest(ctx) || strings.EqualFold(this.sessionCookie.SameSite, "none")
+    }
+
+    func _cookieSameSite() stdhttp.SameSite {
+        switch strings.ToLower(this.sessionCookie.SameSite) {
+        case "strict": return stdhttp.SameSiteStrictMode
+        case "none": return stdhttp.SameSiteNoneMode
+        default: return stdhttp.SameSiteLaxMode
+        }
+    }
+
+    func _setCookie(ctx *gpphttp.Context, name string, value string, path string, expires time.Time, maxAge int) {
+        stdhttp.SetCookie(ctx.Response, &stdhttp.Cookie{
+                Name: name,
+                Value: value,
+                Domain: this.sessionCookie.Domain,
+                Path: path,
+                HttpOnly: true,
+                Secure: this._cookieSecure(ctx),
+                SameSite: this._cookieSameSite(),
+                Expires: expires,
+                MaxAge: maxAge,
+        })
+    }
+
+    func _validateCSRF(ctx *gpphttp.Context) error @{std.Hook} {
+        if ctx.Session != nil && ctx.Session.Bearer { return nil }
+        if ctx.Request == nil { return fmt.Errorf("invalid request") }
+
+        origin := strings.TrimSpace(ctx.Request.Header.Get("Origin"))
+        if origin == "" { origin = strings.TrimSpace(ctx.Request.Referer()) }
+        opaqueOrigin := origin == "null"
+        expectedOrigin := gppAccountsRequestOrigin(ctx)
+        if origin != "" && !opaqueOrigin && !gppAccountsSameOrigin(expectedOrigin, origin) && !gppAccountsSameOrigin(ctx.BaseURL, origin) {
+            return fmt.Errorf("invalid request origin: received %q; request origin is %q and server BaseURL is %q", origin, expectedOrigin, ctx.BaseURL)
+        }
+
+        ctx.Request.Body = stdhttp.MaxBytesReader(ctx.Response, ctx.Request.Body, gppAccountsMaxBodyBytes)
+        if err := ctx.Request.ParseForm(); err != nil { return fmt.Errorf("invalid request") }
+        submitted := ctx.Request.Form.Get("csrf")
+        if submitted == "" { submitted = ctx.Request.Header.Get("X-CSRF-Token") }
+        cookie, cookieErr := ctx.Request.Cookie("gpp_csrf")
+        _, sessionCookieErr := ctx.Request.Cookie(this.sessionCookie.Name)
+        contentType := strings.ToLower(strings.TrimSpace(strings.SplitN(ctx.Request.Header.Get("Content-Type"), ";", 2)[0]))
+        isForm := contentType == "application/x-www-form-urlencoded" || contentType == "multipart/form-data"
+        // Opaque origins cannot be compared to the server origin. Require the
+        // double-submit token for them so Origin: null does not bypass CSRF.
+        needsToken := isForm || cookieErr == nil || sessionCookieErr == nil || opaqueOrigin
+        if needsToken {
+            if cookieErr != nil || cookie.Value == "" || submitted == "" || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(submitted)) != 1 {
+                return fmt.Errorf("invalid CSRF token")
+            }
+        }
+        return nil
+    }
+
+    func _newSession(ctx *gpphttp.Context, account *gpphttp.Account, setupOnly bool = false) error {
+        if err := this._loadRoles(account); err != nil { return err }
+        token, err := gppAccountsRandomToken(32)
+        if err != nil { return err }
+        createdAt := time.Unix(time.Now().Unix(), 0)
+        expiresAt := createdAt.Add(this.sessionCookie.MaxAge)
+        expires := expiresAt.Unix()
+        if _, err := this.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE expires_at<=$1", this.sessionsTable), time.Now().Unix()); err != nil { return err }
+        if _, err := this.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE expires_at<=$1", this.tokensTable), time.Now().Unix()); err != nil { return err }
+        if _, err := this.db.Exec(fmt.Sprintf("INSERT INTO %s (token_hash, account_id, created_at, expires_at) VALUES ($1,$2,$3,$4)", this.sessionsTable), gppAccountsTokenHash(token), account.ID, createdAt.Unix(), expires); err != nil { return err }
+        if previous, cookieErr := ctx.Request.Cookie(this.sessionCookie.Name); cookieErr == nil && previous.Value != "" {
+            if _, err := this.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE token_hash=$1", this.sessionsTable), gppAccountsTokenHash(previous.Value)); err != nil { return err }
+        }
+        this._setCookie(ctx, this.sessionCookie.Name, token, this.sessionCookie.Path, time.Unix(expires, 0), int(this.sessionCookie.MaxAge.Seconds()))
+        ctx.Session = &gpphttp.Session{CreatedAt: createdAt, ExpiresAt: expiresAt, SetupOnly: setupOnly}
+        return nil
+    }
+
+    func _factorState(accountID string) (bool, string, string, int64, error) {
+        var emailEnabled int
+        var activeSecret string
+        var pendingSecret string
+        var lastStep int64
+        err := this.db.QueryRow(fmt.Sprintf("SELECT email_enabled, totp_secret, pending_totp_secret, totp_last_step FROM %s WHERE account_id=$1", this.twoFactorTable), accountID).Scan(&emailEnabled, &activeSecret, &pendingSecret, &lastStep)
+        if err == sql.ErrNoRows { return false, "", "", -1, nil }
+        return emailEnabled != 0, activeSecret, pendingSecret, lastStep, err
+    }
+
+    func _storeOTPChallenge(ctx *gpphttp.Context, accountID string, purpose string, returnTo string, email string) error {
+        token, err := gppAccountsRandomToken(32)
+        if err != nil { return err }
+        emailCodeHash := ""
+        code := ""
+        if email != "" {
+            code, err = gppAccountsNewEmailOTP()
+            if err != nil { return err }
+            emailCodeHash = gppAccountsOTPHash(this.otpKey, accountID, "email-"+purpose, code)
+        }
+        expires := time.Now().Add(10 * time.Minute).Unix()
+        if _, err := this.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE expires_at<=$1", this.otpChallengesTable), time.Now().Unix()); err != nil { return err }
+        _, err = this.db.Exec(fmt.Sprintf("INSERT INTO %s (token_hash,account_id,purpose,email_code_hash,return_to,expires_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)", this.otpChallengesTable), gppAccountsTokenHash(token), accountID, purpose, emailCodeHash, returnTo, expires, time.Now().Unix())
+        if err != nil { return err }
+        this._setCookie(ctx, "gpp_otp_challenge", token, "/", time.Unix(expires, 0), int((10 * time.Minute).Seconds()))
+        if email != "" {
+            if err := gppAccountsNotify(this, email, "accounts.signin-otp", map[string]any{"Code": code, "ExpiresIn": "10 minutes"}); err != nil {
+                _, _ = this.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE token_hash=$1", this.otpChallengesTable), gppAccountsTokenHash(token))
+                this._setCookie(ctx, "gpp_otp_challenge", "", "/", time.Time{}, -1)
+                return err
+            }
+        }
+        return nil
+    }
+
+    func _loadOTPChallenge(ctx *gpphttp.Context) (string, string, string, string, error) {
+        cookie, err := ctx.Request.Cookie("gpp_otp_challenge")
+        if err != nil || cookie.Value == "" { return "", "", "", "", sql.ErrNoRows }
+        var accountID string
+        var purpose string
+        var emailCodeHash string
+        var returnTo string
+        err = this.db.QueryRow(fmt.Sprintf("SELECT account_id,purpose,email_code_hash,return_to FROM %s WHERE token_hash=$1 AND expires_at>$2 AND attempts<5", this.otpChallengesTable), gppAccountsTokenHash(cookie.Value), time.Now().Unix()).Scan(&accountID, &purpose, &emailCodeHash, &returnTo)
+        return accountID, purpose, emailCodeHash, returnTo, err
+    }
+
+    func _clearOTPChallenge(ctx *gpphttp.Context) {
+        if cookie, err := ctx.Request.Cookie("gpp_otp_challenge"); err == nil && cookie.Value != "" {
+            _, _ = this.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE token_hash=$1", this.otpChallengesTable), gppAccountsTokenHash(cookie.Value))
+        }
+        this._setCookie(ctx, "gpp_otp_challenge", "", "/", time.Time{}, -1)
+    }
+
+    func _consumeOTPChallenge(ctx *gpphttp.Context) (bool, error) {
+        cookie, err := ctx.Request.Cookie("gpp_otp_challenge")
+        if err != nil || cookie.Value == "" { return false, nil }
+        result, err := this.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE token_hash=$1 AND expires_at>$2 AND attempts<5", this.otpChallengesTable), gppAccountsTokenHash(cookie.Value), time.Now().Unix())
+        if err != nil { return false, err }
+        count, err := result.RowsAffected()
+        return count == 1, err
+    }
+
+    func _newRecoveryCodes(accountID string) ([]string, error) {
+        var count int
+        if err := this.db.QueryRow(fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE account_id=$1", this.recoveryCodesTable), accountID).Scan(&count); err != nil { return nil, err }
+        if count > 0 { return nil, nil }
+        codes, err := gppAccountsNewRecoveryCodes()
+        if err != nil { return nil, err }
+        tx, err := this.db.Begin()
+        if err != nil { return nil, err }
+        defer tx.Rollback()
+        for _, code := range codes {
+            if _, err := tx.Exec(fmt.Sprintf("INSERT INTO %s (account_id,code_hash,created_at) VALUES ($1,$2,$3)", this.recoveryCodesTable), accountID, gppAccountsOTPHash(this.otpKey, accountID, "recovery", code), time.Now().Unix()); err != nil { return nil, err }
+        }
+        if err := tx.Commit(); err != nil { return nil, err }
+        return codes, nil
+    }
+
+    func _replaceRecoveryCodes(accountID string) ([]string, error) {
+        codes, err := gppAccountsNewRecoveryCodes()
+        if err != nil { return nil, err }
+        tx, err := this.db.Begin()
+        if err != nil { return nil, err }
+        defer tx.Rollback()
+        if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1", this.recoveryCodesTable), accountID); err != nil { return nil, err }
+        for _, code := range codes {
+            if _, err := tx.Exec(fmt.Sprintf("INSERT INTO %s (account_id,code_hash,created_at) VALUES ($1,$2,$3)", this.recoveryCodesTable), accountID, gppAccountsOTPHash(this.otpKey, accountID, "recovery", code), time.Now().Unix()); err != nil { return nil, err }
+        }
+        if err := tx.Commit(); err != nil { return nil, err }
+        return codes, nil
+    }
+
+    func _consumeRecoveryCode(accountID string, code string) (bool, error) {
+        normalized := strings.ToUpper(strings.TrimSpace(code))
+        if normalized == "" { return false, nil }
+        result, err := this.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1 AND code_hash=$2", this.recoveryCodesTable), accountID, gppAccountsOTPHash(this.otpKey, accountID, "recovery", normalized))
+        if err != nil { return false, err }
+        count, err := result.RowsAffected()
+        return count == 1, err
+    }
+
+    func _verifyOTP(accountID string, code string, emailCodeHash string, emailPurpose string = "signin") (bool, error) {
+        normalized := strings.TrimSpace(code)
+        emailEnabled, encryptedSecret, _, lastStep, err := this._factorState(accountID)
+        if err != nil { return false, err }
+        if emailCodeHash != "" && emailEnabled && subtle.ConstantTimeCompare([]byte(gppAccountsOTPHash(this.otpKey, accountID, "email-"+emailPurpose, normalized)), []byte(emailCodeHash)) == 1 {
+            return true, nil
+        }
+        if encryptedSecret != "" {
+            secretText, err := gppAccountsOpenTOTPSecret(this.otpKey, accountID, encryptedSecret)
+            if err != nil { return false, err }
+            secret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(secretText)
+            if err != nil { return false, err }
+            step, valid := gppAccountsVerifyTOTP(secret, normalized, time.Now(), lastStep)
+            if valid {
+                result, err := this.db.Exec(fmt.Sprintf("UPDATE %s SET totp_last_step=$1 WHERE account_id=$2 AND totp_last_step<$1", this.twoFactorTable), step, accountID)
+                if err != nil { return false, err }
+                rows, err := result.RowsAffected()
+                return rows == 1, err
+            }
+        }
+        return this._consumeRecoveryCode(accountID, normalized)
+    }
+
+    func _finishSignin(ctx *gpphttp.Context, account *gpphttp.Account, returnTo string) error {
+        if err := this._newSession(ctx, account); err != nil { return err }
+        ctx.Account = account
+        redirect, err := this._afterSignin(ctx, account)
+        if err != nil { return err }
+        if local, ok := gppAccountsSafeLocalPath(returnTo); ok { ctx.Redirect(local, 303); return nil }
+        if local, ok := gppAccountsSafeLocalPath(redirect); ok { ctx.Redirect(local, 303); return nil }
+        fallback, ok := gppAccountsSafeLocalPath(this._signInRedirectPath())
+        if !ok { fallback = "/" }
+        ctx.Redirect(fallback, 303)
+        return nil
+    }
+
+    func _passwordMatches(accountID string, password string) (bool, error) {
+        var hash string
+        err := this.db.QueryRow(fmt.Sprintf("SELECT password_hash FROM %s WHERE id=$1", this.accountsTable), accountID).Scan(&hash)
+        if err != nil { return false, err }
+        return gppAccountsVerifyPassword(password, hash), nil
+    }
+
+    func _failedOTPChallenge(ctx *gpphttp.Context) {
+        cookie, err := ctx.Request.Cookie("gpp_otp_challenge")
+        if err == nil && cookie.Value != "" {
+            _, _ = this.db.Exec(fmt.Sprintf("UPDATE %s SET attempts=attempts+1 WHERE token_hash=$1", this.otpChallengesTable), gppAccountsTokenHash(cookie.Value))
+        }
+    }
+
+    func _clearOTPChallengeCookie(ctx *gpphttp.Context) {
+        this._setCookie(ctx, "gpp_otp_challenge", "", "/", time.Time{}, -1)
+    }
+
+    func SignInPage(ctx *gpphttp.Context) error @{gpphttp.GET("/signin")} {
+        if err := this._prepareRequest(ctx); err != nil { return err }
+        return gppAccountsPage(ctx, gppAccountsPageData{Title: "Sign in", Kind: "signin", Action: gppAccountsJoinHTTPPath(this.mountPath, "/signin"), ActionBase: this.mountPath, CSRF: ctx.CSRFToken, ReturnTo: ctx.Query("returnTo")})
+    }
+
+    func SignIn(ctx *gpphttp.Context) error @{gpphttp.POST("/signin")} {
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "signin", 10, time.Minute) { return ctx.Text(429, "too many attempts") }
+        if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, err.Error()) }
+        if err := ctx.Request.ParseForm(); err != nil { return ctx.Text(400, "invalid request") }
+        email := strings.ToLower(strings.TrimSpace(ctx.Request.Form.Get("email")))
+        password := ctx.Request.Form.Get("password")
+        if len(email) > 254 || len(password) > 1024 { return ctx.Text(400, "invalid sign-in details") }
+        var account gpphttp.Account
+        var verified int
+        var passwordHash string
+        err := this.db.QueryRow(fmt.Sprintf("SELECT id,email,signup_type,verified,password_hash FROM %s WHERE email=$1", this.accountsTable), email).Scan(&account.ID, &account.Email, &account.SignupType, &verified, &passwordHash)
+        if err == sql.ErrNoRows { passwordHash = "pbkdf2-sha256$600000$MDEyMzQ1Njc4OWFiY2RlZg$" + "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
+        if err != nil && err != sql.ErrNoRows { return err }
+        passwordOK := gppAccountsVerifyPassword(password, passwordHash)
+        if err != nil || !passwordOK { return gppAccountsPage(ctx, gppAccountsPageData { Title: "Sign in", Kind: "signin", Action: gppAccountsJoinHTTPPath(this.mountPath, "/signin"), ActionBase: this.mountPath, Message: "Email or password is incorrect.", MessageKind: "error", CSRF: ctx.Request.Form.Get("csrf"), ReturnTo: ctx.Request.Form.Get("returnTo") }) }
+        if verified == 0 {
+            verifyPath := gppAccountsJoinHTTPPath(this.mountPath, "/verify") + "?email=" + url.QueryEscape(account.Email) + "&notice=unverified"
+            ctx.Redirect(verifyPath, stdhttp.StatusSeeOther)
+            return nil
+        }
+        account.Verified = true
+        emailEnabled, totpSecret, _, _, factorErr := this._factorState(account.ID)
+        if factorErr != nil { return factorErr }
+        totpEnabled := totpSecret != ""
+        returnTo := ctx.Request.Form.Get("returnTo")
+        if !emailEnabled && !totpEnabled && this.requireTwoFactor {
+            if err := this._newSession(ctx, &account, true); err != nil { return err }
+            ctx.Account = &account
+            ctx.Redirect(this._twoFactorPath(), 303)
+            return nil
+        }
+        if emailEnabled || totpEnabled {
+            otpEmail := ""
+            if emailEnabled { otpEmail = account.Email }
+            if err := this._storeOTPChallenge(ctx, account.ID, "signin", returnTo, otpEmail); err != nil {
+                var recoveryCodes int
+                if recoveryErr := this.db.QueryRow(fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE account_id=$1", this.recoveryCodesTable), account.ID).Scan(&recoveryCodes); recoveryErr != nil { return err }
+                if !totpEnabled && recoveryCodes == 0 { return err }
+                if err := this._storeOTPChallenge(ctx, account.ID, "signin", returnTo, ""); err != nil { return err }
+            }
+            ctx.Redirect(gppAccountsJoinHTTPPath(this.mountPath, "/signin/otp"), 303)
+            return nil
+        }
+        return this._finishSignin(ctx, &account, returnTo)
+    }
+
+    func SignInOTPPage(ctx *gpphttp.Context) error @{gpphttp.GET("/signin/otp")} {
+        if err := this._prepareRequest(ctx); err != nil { return err }
+        _, purpose, emailCodeHash, _, err := this._loadOTPChallenge(ctx)
+        if err != nil || purpose != "signin" { ctx.Redirect(this._signInPath(), 303); return nil }
+        message := "Enter your authenticator or recovery code."
+        if emailCodeHash != "" { message = "Enter your email, authenticator, or recovery code." }
+        return gppAccountsPage(ctx, gppAccountsPageData{Title: "Verify sign-in", Kind: "otp", Action: gppAccountsJoinHTTPPath(this.mountPath, "/signin/otp"), ActionBase: this.mountPath, CSRF: ctx.CSRFToken, EmailOTP: emailCodeHash != "", Message: message, MessageKind: "info"})
+    }
+
+    func VerifySignInOTP(ctx *gpphttp.Context) error @{gpphttp.POST("/signin/otp")} {
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "signin-otp", 10, time.Minute) { return ctx.Text(429, "too many attempts") }
+        if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
+        if err := ctx.Request.ParseForm(); err != nil { return ctx.Text(400, "invalid request") }
+        accountID, purpose, emailCodeHash, returnTo, err := this._loadOTPChallenge(ctx)
+        if err != nil || purpose != "signin" { this._clearOTPChallenge(ctx); return ctx.Text(400, "invalid or expired sign-in challenge") }
+        code := strings.TrimSpace(ctx.Request.Form.Get("code"))
+        valid, err := this._verifyOTP(accountID, code, emailCodeHash)
+        if err != nil { return err }
+        if !valid {
+            this._failedOTPChallenge(ctx)
+            if gppAccountsHTMLRequest(ctx) {
+                if _, activePurpose, _, _, activeErr := this._loadOTPChallenge(ctx); activeErr == nil && activePurpose == "signin" {
+                    return gppAccountsPage(ctx, gppAccountsPageData{Title: "Verify sign-in", Kind: "otp", Action: gppAccountsJoinHTTPPath(this.mountPath, "/signin/otp"), ActionBase: this.mountPath, CSRF: ctx.Request.Form.Get("csrf"), EmailOTP: emailCodeHash != "", Message: "Invalid or expired one-time code. Try again.", MessageKind: "error"})
+                }
+                this._clearOTPChallenge(ctx)
+                return gppAccountsPage(ctx, gppAccountsPageData{Title: "Sign in", Kind: "signin", Action: this._signInPath(), ActionBase: this.mountPath, CSRF: ctx.Request.Form.Get("csrf"), Message: "This sign-in challenge expired. Sign in again to request a new code.", MessageKind: "error"})
+            }
+            return ctx.Text(400, "invalid or expired one-time code")
+        }
+        consumed, err := this._consumeOTPChallenge(ctx)
+        if err != nil { return err }
+        if !consumed { this._clearOTPChallenge(ctx); return ctx.Text(400, "invalid or expired sign-in challenge") }
+        var account gpphttp.Account
+        var verified int
+        if err := this.db.QueryRow(fmt.Sprintf("SELECT id,email,signup_type,verified FROM %s WHERE id=$1", this.accountsTable), accountID).Scan(&account.ID, &account.Email, &account.SignupType, &verified); err != nil { return err }
+        account.Verified = verified != 0
+        this._clearOTPChallenge(ctx)
+        return this._finishSignin(ctx, &account, returnTo)
+    }
+
+    func ResendSignInOTP(ctx *gpphttp.Context) error @{gpphttp.POST("/signin/otp/resend")} {
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "signin-otp-resend", 5, time.Minute) { return ctx.Text(429, "too many attempts") }
+        if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
+        if err := ctx.Request.ParseForm(); err != nil { return ctx.Text(400, "invalid request") }
+        accountID, purpose, _, returnTo, err := this._loadOTPChallenge(ctx)
+        if err != nil || purpose != "signin" { this._clearOTPChallenge(ctx); return ctx.Text(400, "invalid or expired sign-in challenge") }
+        emailEnabled, _, _, _, err := this._factorState(accountID)
+        if err != nil { return err }
+        if !emailEnabled { return ctx.Text(400, "email OTP is unavailable for this account") }
+        var email string
+        if err := this.db.QueryRow(fmt.Sprintf("SELECT email FROM %s WHERE id=$1", this.accountsTable), accountID).Scan(&email); err != nil { return err }
+        this._clearOTPChallenge(ctx)
+        if err := this._storeOTPChallenge(ctx, accountID, "signin", returnTo, email); err != nil { return err }
+        ctx.Redirect(gppAccountsJoinHTTPPath(this.mountPath, "/signin/otp"), 303)
+        return nil
+    }
+
+    // JWTSignIn returns an access token, or a short-lived OTP challenge when the account has 2FA enabled.
+    func JWTSignIn(ctx *gpphttp.Context) error @{gpphttp.POST("/jwt")} {
+        if this.jwt == nil { return ctx.Text(404, "JWT is disabled") }
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "jwt-signin", 10, time.Minute) { return ctx.Text(429, "too many attempts") }
+        ctx.Request.Body = stdhttp.MaxBytesReader(ctx.Response, ctx.Request.Body, gppAccountsMaxBodyBytes)
+        request := gppAccountsJWTLoginRequest{}
+        if err := ctx.BindJSON(&request); err != nil { return ctx.Text(400, "invalid sign-in request") }
+        email := strings.ToLower(strings.TrimSpace(request.Email))
+        if len(email) > 254 || len(request.Password) > 1024 { return ctx.Text(400, "invalid sign-in details") }
+        var account gpphttp.Account
+        var verified int
+        var passwordHash string
+        err := this.db.QueryRow(fmt.Sprintf("SELECT id,email,signup_type,verified,password_hash FROM %s WHERE email=$1", this.accountsTable), email).Scan(&account.ID, &account.Email, &account.SignupType, &verified, &passwordHash)
+        if err == sql.ErrNoRows { passwordHash = "pbkdf2-sha256$600000$MDEyMzQ1Njc4OWFiY2RlZg$" + "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
+        if err != nil && err != sql.ErrNoRows { return err }
+        passwordOK := gppAccountsVerifyPassword(request.Password, passwordHash)
+        if err != nil || !passwordOK || verified == 0 { return ctx.Text(401, "email or password is incorrect, or the account is not verified") }
+        account.Verified = true
+        emailEnabled, totpSecret, _, _, err := this._factorState(account.ID)
+        if err != nil { return err }
+        totpEnabled := totpSecret != ""
+        if emailEnabled || totpEnabled {
+            challengeToken, err := this._storeJWTChallenge(account.ID, account.Email, emailEnabled)
+            if err != nil { return err }
+            methods := []string{"recovery"}
+            if emailEnabled { methods = append(methods, "email") }
+            if totpEnabled { methods = append(methods, "totp") }
+            return ctx.JSON(202, gppAccountsJWTChallengeResponse{ChallengeToken: challengeToken, ExpiresIn: 600, Methods: methods})
+        }
+        if err := this._loadRoles(&account); err != nil { return err }
+        setupOnly := this.requireTwoFactor
+        ctx.Account = &account
+        ctx.Session = &gpphttp.Session{CreatedAt: time.Now(), ExpiresAt: time.Now().Add(this.jwt.RefreshTTL), SetupOnly: setupOnly, Bearer: true}
+        if !setupOnly { if _, err := this._afterSignin(ctx, &account); err != nil { return err } }
+        familyID, err := gppAccountsRandomToken(24)
+        if err != nil { return err }
+        accessToken, refreshToken, expiresIn, err := this._jwtResponse(&account, familyID, time.Now().Add(this.jwt.RefreshTTL).Unix())
+        if err != nil { return err }
+        return ctx.JSON(struct(AccessToken: accessToken, TokenType: "Bearer", ExpiresIn: expiresIn, RefreshToken: refreshToken))
+    }
+
+    // JWTVerify completes a second-factor challenge returned by POST /jwt.
+    func JWTVerify(ctx *gpphttp.Context) error @{gpphttp.POST("/jwt/verify")} {
+        if this.jwt == nil { return ctx.Text(404, "JWT is disabled") }
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "jwt-verify", 10, time.Minute) { return ctx.Text(429, "too many attempts") }
+        ctx.Request.Body = stdhttp.MaxBytesReader(ctx.Response, ctx.Request.Body, gppAccountsMaxBodyBytes)
+        request := gppAccountsJWTVerifyRequest{}
+        if err := ctx.BindJSON(&request); err != nil { return ctx.Text(400, "invalid verification request") }
+        token := strings.TrimSpace(request.ChallengeToken)
+        if token == "" { return ctx.Text(400, "invalid or expired challenge") }
+        var accountID, purpose, emailCodeHash string
+        err := this.db.QueryRow(fmt.Sprintf("SELECT account_id,purpose,email_code_hash FROM %s WHERE token_hash=$1 AND expires_at>$2 AND attempts<5", this.otpChallengesTable), gppAccountsTokenHash(token), time.Now().Unix()).Scan(&accountID, &purpose, &emailCodeHash)
+        if err == sql.ErrNoRows { return ctx.Text(400, "invalid or expired challenge") }
+        if err != nil { return err }
+        if purpose != "jwt" { return ctx.Text(400, "invalid or expired challenge") }
+        valid, err := this._verifyOTP(accountID, request.Code, emailCodeHash, "jwt")
+        if err != nil { return err }
+        if !valid {
+            _, _ = this.db.Exec(fmt.Sprintf("UPDATE %s SET attempts=attempts+1 WHERE token_hash=$1", this.otpChallengesTable), gppAccountsTokenHash(token))
+            return ctx.Text(400, "invalid or expired one-time code")
+        }
+        result, err := this.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE token_hash=$1 AND purpose='jwt' AND expires_at>$2 AND attempts<5", this.otpChallengesTable), gppAccountsTokenHash(token), time.Now().Unix())
+        if err != nil { return err }
+        consumed, err := result.RowsAffected()
+        if err != nil { return err }
+        if consumed != 1 { return ctx.Text(400, "invalid or expired challenge") }
+        account := gpphttp.Account{}
+        var verified int
+        err = this.db.QueryRow(fmt.Sprintf("SELECT id,email,signup_type,verified FROM %s WHERE id=$1", this.accountsTable), accountID).Scan(&account.ID, &account.Email, &account.SignupType, &verified)
+        if err == sql.ErrNoRows { return ctx.Text(401, "account is unavailable") }
+        if err != nil { return err }
+        if verified == 0 { return ctx.Text(401, "account is unavailable") }
+        account.Verified = true
+        if err := this._loadRoles(&account); err != nil { return err }
+        ctx.Account = &account
+        ctx.Session = &gpphttp.Session{CreatedAt: time.Now(), ExpiresAt: time.Now().Add(this.jwt.RefreshTTL), Bearer: true}
+        if _, err := this._afterSignin(ctx, &account); err != nil { return err }
+        familyID, err := gppAccountsRandomToken(24)
+        if err != nil { return err }
+        accessToken, refreshToken, expiresIn, err := this._jwtResponse(&account, familyID, time.Now().Add(this.jwt.RefreshTTL).Unix())
+        if err != nil { return err }
+        return ctx.JSON(struct(AccessToken: accessToken, TokenType: "Bearer", ExpiresIn: expiresIn, RefreshToken: refreshToken))
+    }
+
+    // JWTRefresh rotates a single-use refresh token and revokes its family if a used token is replayed.
+    func JWTRefresh(ctx *gpphttp.Context) error @{gpphttp.POST("/jwt/refresh")} {
+        if this.jwt == nil { return ctx.Text(404, "JWT is disabled") }
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "jwt-refresh", 30, time.Minute) { return ctx.Text(429, "too many attempts") }
+        ctx.Request.Body = stdhttp.MaxBytesReader(ctx.Response, ctx.Request.Body, gppAccountsMaxBodyBytes)
+        request := gppAccountsJWTRefreshRequest{}
+        if err := ctx.BindJSON(&request); err != nil { return ctx.Text(400, "invalid refresh request") }
+        token := strings.TrimSpace(request.RefreshToken)
+        if token == "" { return ctx.Text(401, "invalid refresh token") }
+        hash := gppAccountsTokenHash(token)
+        tx, err := this.db.Begin()
+        if err != nil { return err }
+        defer tx.Rollback()
+        var familyID, accountID string
+        var expiresAt, usedAt int64
+        err = tx.QueryRow(fmt.Sprintf("SELECT family_id,account_id,expires_at,used_at FROM %s WHERE token_hash=$1", this.jwtRefreshTable), hash).Scan(&familyID, &accountID, &expiresAt, &usedAt)
+        if err == sql.ErrNoRows { return ctx.Text(401, "invalid refresh token") }
+        if err != nil { return err }
+        now := time.Now().Unix()
+        if expiresAt <= now { return ctx.Text(401, "expired refresh token") }
+        if usedAt != 0 {
+            if _, err := tx.Exec(fmt.Sprintf("UPDATE %s SET used_at=$1 WHERE family_id=$2 AND used_at=0", this.jwtRefreshTable), now, familyID); err != nil { return err }
+            if err := tx.Commit(); err != nil { return err }
+            return ctx.Text(401, "refresh token reuse detected")
+        }
+        result, err := tx.Exec(fmt.Sprintf("UPDATE %s SET used_at=$1 WHERE token_hash=$2 AND used_at=0 AND expires_at>$1", this.jwtRefreshTable), now, hash)
+        if err != nil { return err }
+        changed, err := result.RowsAffected()
+        if err != nil { return err }
+        if changed != 1 {
+            if _, err := tx.Exec(fmt.Sprintf("UPDATE %s SET used_at=$1 WHERE family_id=$2 AND used_at=0", this.jwtRefreshTable), now, familyID); err != nil { return err }
+            if err := tx.Commit(); err != nil { return err }
+            return ctx.Text(401, "refresh token reuse detected")
+        }
+        account := gpphttp.Account{}
+        var verified int
+        if err := tx.QueryRow(fmt.Sprintf("SELECT id,email,signup_type,verified FROM %s WHERE id=$1", this.accountsTable), accountID).Scan(&account.ID, &account.Email, &account.SignupType, &verified); err == sql.ErrNoRows { return ctx.Text(401, "account is unavailable") } else if err != nil { return err }
+        if verified == 0 { return ctx.Text(401, "account is unavailable") }
+        account.Verified = true
+        roleRows, err := tx.Query(fmt.Sprintf("SELECT role FROM %s WHERE account_id=$1 ORDER BY role", this.rolesTable), account.ID)
+        if err != nil { return err }
+        roles := []string{}
+        for roleRows.Next() {
+            var role string
+            if err := roleRows.Scan(&role); err != nil { roleRows.Close(); return err }
+            roles = append(roles, role)
+        }
+        if err := roleRows.Err(); err != nil { roleRows.Close(); return err }
+        if err := roleRows.Close(); err != nil { return err }
+        account.Roles = roles
+        refreshToken, err := gppAccountsRandomToken(32)
+        if err != nil { return err }
+        jwtID, err := gppAccountsRandomToken(16)
+        if err != nil { return err }
+        nowTime := time.Now()
+        accessExpiry := nowTime.Add(this.jwt.AccessTTL)
+        if time.Unix(expiresAt, 0).Before(accessExpiry) { accessExpiry = time.Unix(expiresAt, 0) }
+        claims := gppAccountsJWTClaims{Issuer: this.jwt.Issuer, Subject: account.ID, Audience: this.jwt.Audience, IssuedAt: nowTime.Unix(), ExpiresAt: accessExpiry.Unix(), JWTID: jwtID, SessionID: familyID}
+        accessToken, err := gppAccountsSignJWT(this.jwt.SigningKey, claims)
+        if err != nil { return err }
+        _, err = tx.Exec(fmt.Sprintf("INSERT INTO %s (token_hash,family_id,account_id,expires_at,used_at,created_at) VALUES ($1,$2,$3,$4,0,$5)", this.jwtRefreshTable), gppAccountsTokenHash(refreshToken), familyID, accountID, expiresAt, nowTime.Unix())
+        if err != nil { return err }
+        if err := tx.Commit(); err != nil { return err }
+        return ctx.JSON(struct(AccessToken: accessToken, TokenType: "Bearer", ExpiresIn: int64(accessExpiry.Sub(nowTime).Seconds()), RefreshToken: refreshToken))
+    }
+
+    // JWTRevoke revokes the refresh-token family. Access JWTs stop working on the next request.
+    func JWTRevoke(ctx *gpphttp.Context) error @{gpphttp.POST("/jwt/revoke")} {
+        if this.jwt == nil { return ctx.Text(404, "JWT is disabled") }
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "jwt-revoke", 30, time.Minute) { return ctx.Text(429, "too many attempts") }
+        ctx.Request.Body = stdhttp.MaxBytesReader(ctx.Response, ctx.Request.Body, gppAccountsMaxBodyBytes)
+        request := gppAccountsJWTRefreshRequest{}
+        if err := ctx.BindJSON(&request); err != nil { return ctx.Text(400, "invalid revoke request") }
+        var familyID string
+        err := this.db.QueryRow(fmt.Sprintf("SELECT family_id FROM %s WHERE token_hash=$1", this.jwtRefreshTable), gppAccountsTokenHash(strings.TrimSpace(request.RefreshToken))).Scan(&familyID)
+        if err != nil { return this._noContent(ctx) }
+        if _, err := this.db.Exec(fmt.Sprintf("UPDATE %s SET used_at=$1 WHERE family_id=$2 AND used_at=0", this.jwtRefreshTable), time.Now().Unix(), familyID); err != nil { return err }
+        return this._noContent(ctx)
+    }
+
+    func TwoFactorPage(ctx *gpphttp.Context) error @{gpphttp.GET("/2fa"), gpphttp.Auth} {
+        return this._renderTwoFactorPage(ctx)
+    }
+
+    func RecoveryCodesPage(ctx *gpphttp.Context) error @{gpphttp.GET("/2fa/recovery-codes/regenerate"), gpphttp.Auth} {
+        emailEnabled, activeSecret, _, _, err := this._factorState(ctx.Account.ID)
+        if err != nil { return err }
+        if !emailEnabled && activeSecret == "" { ctx.Redirect(this._twoFactorPath(), 303); return nil }
+        return this._renderTwoFactorPage(ctx, "", "", nil, "two-factor-recovery-confirm")
+    }
+
+    func RegenerateRecoveryCodes(ctx *gpphttp.Context) error @{gpphttp.POST("/2fa/recovery-codes/regenerate"), gpphttp.Auth} {
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "two-factor-recovery-codes", 5, time.Minute) { return ctx.Text(429, "too many attempts") }
+        if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
+        if err := ctx.Request.ParseForm(); err != nil { return ctx.Text(400, "invalid request") }
+        passwordOK, err := this._passwordMatches(ctx.Account.ID, ctx.Request.Form.Get("password"))
+        if err != nil { return err }
+        if !passwordOK { return this._twoFactorFailurePage(ctx, 400, "Your password is incorrect.", "two-factor-recovery-confirm") }
+        emailEnabled, activeSecret, _, _, err := this._factorState(ctx.Account.ID)
+        if err != nil { return err }
+        if !emailEnabled && activeSecret == "" { return this._twoFactorFailurePage(ctx, 400, "Enable a two-factor method before generating recovery codes.", "two-factor-recovery-confirm") }
+        codes, err := this._replaceRecoveryCodes(ctx.Account.ID)
+        if err != nil { return err }
+        return this._renderTwoFactorPage(ctx, "", "", codes, "two-factor-recovery-codes")
+    }
+
+
+    func TOTPSettingsPage(ctx *gpphttp.Context) error @{gpphttp.GET("/2fa/totp"), gpphttp.Auth} {
+        if !this.totp { return this._twoFactorFailure(ctx, 404, "TOTP is disabled") }
+        return this._renderTwoFactorPage(ctx, "", "", nil, "two-factor-totp")
+    }
+
+    func TwoFactorStatus(ctx *gpphttp.Context) error @{gpphttp.GET("/2fa/status"), gpphttp.Auth} {
+        if err := this._prepareRequest(ctx); err != nil { return err }
+        emailEnabled, activeSecret, pendingSecret, _, err := this._factorState(ctx.Account.ID)
+        if err != nil { return err }
+        var recoveryCount int
+        if err := this.db.QueryRow(fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE account_id=$1", this.recoveryCodesTable), ctx.Account.ID).Scan(&recoveryCount); err != nil { return err }
+        return ctx.JSON(struct(
+                EmailOTPAvailable: this.emailOTP,
+                TOTPAvailable: this.totp,
+                EmailOTPEnabled: emailEnabled,
+                TOTPEnabled: activeSecret != "",
+                TOTPEnrollmentPending: pendingSecret != "",
+                RecoveryCodesRemaining: recoveryCount,
+                CSRFToken: ctx.CSRFToken,
+        ))
+    }
+
+    func DisableTOTPPage(ctx *gpphttp.Context) error @{gpphttp.GET("/2fa/totp/disable"), gpphttp.Auth} {
+        if err := this._prepareRequest(ctx); err != nil { return err }
+        _, activeSecret, _, _, err := this._factorState(ctx.Account.ID)
+        if err != nil { return err }
+        if activeSecret == "" { ctx.Redirect(this._twoFactorPath(), 303); return nil }
+        return this._renderTwoFactorPage(ctx, "", "", nil, "two-factor-disable-totp")
+    }
+
+    func EnableEmailOTP(ctx *gpphttp.Context) error @{gpphttp.POST("/2fa/email/enable"), gpphttp.Auth} {
+        if !this.emailOTP { return this._twoFactorFailure(ctx, 404, "email OTP is disabled") }
+        if err := this._validateCSRF(ctx); err != nil { return this._twoFactorFailure(ctx, 403, "invalid request") }
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "two-factor-enable-email", 5, time.Minute) { return this._twoFactorFailure(ctx, 429, "too many attempts") }
+        if err := ctx.Request.ParseForm(); err != nil { return this._twoFactorFailure(ctx, 400, "invalid request") }
+        if this._requiresPasswordConfirmation(ctx) {
+            passwordOK, err := this._passwordMatches(ctx.Account.ID, ctx.Request.Form.Get("password"))
+            if err != nil { return err }
+            if !passwordOK { return this._twoFactorFailure(ctx, 400, "email OTP enrollment rejected") }
+        }
+        if !ctx.Account.Verified { return this._twoFactorFailure(ctx, 400, "email OTP enrollment rejected") }
+        _, err := this.db.Exec(fmt.Sprintf("INSERT INTO %s (account_id,email_enabled) VALUES ($1,1) ON CONFLICT(account_id) DO UPDATE SET email_enabled=1", this.twoFactorTable), ctx.Account.ID)
+        if err != nil { return err }
+        recoveryCodes, err := this._newRecoveryCodes(ctx.Account.ID)
+        if err != nil { return err }
+        if gppAccountsHTMLRequest(ctx) { return this._renderTwoFactorPage(ctx, "Email OTP is enabled.", "success", recoveryCodes, "two-factor-complete") }
+        return ctx.JSON(struct(Enabled: true, RecoveryCodes: recoveryCodes))
+    }
+
+    func DisableEmailOTPRequest(ctx *gpphttp.Context) error @{gpphttp.POST("/2fa/email/disable/request"), gpphttp.Auth} {
+        if err := this._validateCSRF(ctx); err != nil { return this._twoFactorFailure(ctx, 403, "invalid request") }
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "two-factor-disable-email", 5, time.Minute) { return this._twoFactorFailure(ctx, 429, "too many attempts") }
+        if err := ctx.Request.ParseForm(); err != nil { return this._twoFactorFailure(ctx, 400, "invalid request") }
+        emailEnabled, activeSecret, _, _, err := this._factorState(ctx.Account.ID)
+        if err != nil { return err }
+        if !emailEnabled { return this._twoFactorFailure(ctx, 400, "email OTP is not enabled") }
+        if this.requireTwoFactor && activeSecret == "" { return this._twoFactorFailure(ctx, 400, "enable another second factor before disabling email OTP") }
+        var email string
+        if err := this.db.QueryRow(fmt.Sprintf("SELECT email FROM %s WHERE id=$1", this.accountsTable), ctx.Account.ID).Scan(&email); err != nil { return err }
+        if err := this._storeOTPChallenge(ctx, ctx.Account.ID, "disable", "", email); err != nil { return err }
+        if gppAccountsHTMLRequest(ctx) { return this._renderTwoFactorPage(ctx, "A confirmation code was sent to your email.", "info", nil, "two-factor-disable-email") }
+        return ctx.JSON(struct(Message: "A confirmation code was sent to your email."))
+    }
+
+    func DisableEmailOTP(ctx *gpphttp.Context) error @{gpphttp.POST("/2fa/email/disable"), gpphttp.Auth} {
+        if err := this._validateCSRF(ctx); err != nil { return this._twoFactorFailurePage(ctx, 403, "invalid request", "two-factor-disable-email") }
+        if err := ctx.Request.ParseForm(); err != nil { return this._twoFactorFailurePage(ctx, 400, "invalid request", "two-factor-disable-email") }
+        if this._requiresPasswordConfirmation(ctx) {
+            passwordOK, err := this._passwordMatches(ctx.Account.ID, ctx.Request.Form.Get("password"))
+            if err != nil { return err }
+            if !passwordOK { return this._twoFactorFailurePage(ctx, 400, "email OTP disable rejected", "two-factor-disable-email") }
+        }
+        accountID, purpose, emailCodeHash, _, err := this._loadOTPChallenge(ctx)
+        if err != nil || purpose != "disable" || accountID != ctx.Account.ID { this._failedOTPChallenge(ctx); return this._twoFactorFailurePage(ctx, 400, "invalid or expired confirmation code", "two-factor-disable-email") }
+        valid, err := this._verifyOTP(ctx.Account.ID, ctx.Request.Form.Get("code"), emailCodeHash, "disable")
+        if err != nil { return err }
+        if !valid { this._failedOTPChallenge(ctx); return this._twoFactorFailurePage(ctx, 400, "invalid or expired confirmation code", "two-factor-disable-email") }
+        consumed, err := this._consumeOTPChallenge(ctx)
+        if err != nil { return err }
+        if !consumed { this._clearOTPChallenge(ctx); return this._twoFactorFailurePage(ctx, 400, "invalid or expired confirmation code", "two-factor-disable-email") }
+        if _, err := this.db.Exec(fmt.Sprintf("UPDATE %s SET email_enabled=0 WHERE account_id=$1", this.twoFactorTable), ctx.Account.ID); err != nil { return err }
+        this._clearOTPChallenge(ctx)
+        if gppAccountsHTMLRequest(ctx) { return this._renderTwoFactorPage(ctx, "Email OTP is disabled.", "success") }
+        return ctx.JSON(struct(Enabled: false))
+    }
+
+    func BeginTOTPEnrollment(ctx *gpphttp.Context) error @{gpphttp.POST("/2fa/totp/start"), gpphttp.Auth} {
+        if !this.totp { return this._twoFactorFailure(ctx, 404, "TOTP is disabled") }
+        if err := this._validateCSRF(ctx); err != nil { return this._twoFactorFailure(ctx, 403, "invalid request") }
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "two-factor-start-totp", 5, time.Minute) { return this._twoFactorFailure(ctx, 429, "too many attempts") }
+        if err := ctx.Request.ParseForm(); err != nil { return this._twoFactorFailure(ctx, 400, "invalid request") }
+        if this._requiresPasswordConfirmation(ctx) {
+            passwordOK, err := this._passwordMatches(ctx.Account.ID, ctx.Request.Form.Get("password"))
+            if err != nil { return err }
+            if !passwordOK { return this._twoFactorFailure(ctx, 400, "TOTP enrollment rejected") }
+        }
+        secret, err := gppAccountsNewTOTPSecret()
+        if err != nil { return err }
+        encrypted, err := gppAccountsSealTOTPSecret(this.otpKey, ctx.Account.ID, secret)
+        if err != nil { return err }
+        _, err = this.db.Exec(fmt.Sprintf("INSERT INTO %s (account_id,pending_totp_secret) VALUES ($1,$2) ON CONFLICT(account_id) DO UPDATE SET pending_totp_secret=$2", this.twoFactorTable), ctx.Account.ID, encrypted)
+        if err != nil { return err }
+        parsedBase, _ := url.Parse(ctx.BaseURL)
+        issuer := parsedBase.Hostname()
+        if issuer == "" { issuer = "GPP" }
+        label := url.PathEscape(issuer + ":" + ctx.Account.Email)
+        uri := "otpauth://totp/" + label + "?secret=" + url.QueryEscape(secret) + "&issuer=" + url.QueryEscape(issuer) + "&algorithm=SHA1&digits=6&period=30"
+        if gppAccountsHTMLRequest(ctx) { ctx.Redirect(gppAccountsJoinHTTPPath(this.mountPath, "/2fa/totp"), 303); return nil }
+        return ctx.JSON(struct(Secret: secret, URL: uri))
+    }
+
+    func ConfirmTOTPEnrollment(ctx *gpphttp.Context) error @{gpphttp.POST("/2fa/totp/confirm"), gpphttp.Auth} {
+        if !this.totp { return this._twoFactorFailure(ctx, 404, "TOTP is disabled") }
+        if err := this._validateCSRF(ctx); err != nil { return this._twoFactorFailure(ctx, 403, "invalid request") }
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "two-factor-confirm-totp", 5, time.Minute) { return this._twoFactorFailure(ctx, 429, "too many attempts") }
+        if err := ctx.Request.ParseForm(); err != nil { return this._twoFactorFailure(ctx, 400, "invalid request") }
+        _, _, pendingSecret, _, err := this._factorState(ctx.Account.ID)
+        if err != nil { return err }
+        if pendingSecret == "" { return this._twoFactorFailure(ctx, 400, "no TOTP enrollment is pending") }
+        secretText, err := gppAccountsOpenTOTPSecret(this.otpKey, ctx.Account.ID, pendingSecret)
+        if err != nil { return err }
+        secret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(secretText)
+        if err != nil { return err }
+        step, valid := gppAccountsVerifyTOTP(secret, strings.TrimSpace(ctx.Request.Form.Get("code")), time.Now(), -1)
+        if !valid { return this._twoFactorFailure(ctx, 400, "invalid authenticator code") }
+        if _, err := this.db.Exec(fmt.Sprintf("UPDATE %s SET totp_secret=pending_totp_secret,pending_totp_secret='',totp_last_step=$1 WHERE account_id=$2", this.twoFactorTable), step, ctx.Account.ID); err != nil { return err }
+        recoveryCodes, err := this._newRecoveryCodes(ctx.Account.ID)
+        if err != nil { return err }
+        if gppAccountsHTMLRequest(ctx) { return this._renderTwoFactorPage(ctx, "Authenticator verification is enabled.", "success", recoveryCodes, "two-factor-complete") }
+        return ctx.JSON(struct(Enabled: true, RecoveryCodes: recoveryCodes))
+    }
+
+    func DisableTOTP(ctx *gpphttp.Context) error @{gpphttp.POST("/2fa/totp/disable"), gpphttp.Auth} {
+        if err := this._validateCSRF(ctx); err != nil { return this._twoFactorFailurePage(ctx, 403, "invalid request", "two-factor-disable-totp") }
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "two-factor-disable-totp", 5, time.Minute) { return this._twoFactorFailurePage(ctx, 429, "too many attempts", "two-factor-disable-totp") }
+        if err := ctx.Request.ParseForm(); err != nil { return this._twoFactorFailurePage(ctx, 400, "invalid request", "two-factor-disable-totp") }
+        if this._requiresPasswordConfirmation(ctx) {
+            passwordOK, err := this._passwordMatches(ctx.Account.ID, ctx.Request.Form.Get("password"))
+            if err != nil { return err }
+            if !passwordOK { return this._twoFactorFailurePage(ctx, 400, "TOTP disable rejected", "two-factor-disable-totp") }
+        }
+        emailEnabled, activeSecret, _, _, err := this._factorState(ctx.Account.ID)
+        if err != nil { return err }
+        if activeSecret == "" { return this._twoFactorFailurePage(ctx, 400, "TOTP is not enabled", "two-factor-disable-totp") }
+        if this.requireTwoFactor && !emailEnabled { return this._twoFactorFailurePage(ctx, 400, "Keep at least one verification method enabled.", "two-factor-disable-totp") }
+        valid, err := this._verifyOTP(ctx.Account.ID, ctx.Request.Form.Get("code"), "")
+        if err != nil { return err }
+        if !valid { return this._twoFactorFailurePage(ctx, 400, "invalid authenticator or recovery code", "two-factor-disable-totp") }
+        if _, err := this.db.Exec(fmt.Sprintf("UPDATE %s SET totp_secret='',pending_totp_secret='',totp_last_step=-1 WHERE account_id=$1", this.twoFactorTable), ctx.Account.ID); err != nil { return err }
+        if gppAccountsHTMLRequest(ctx) { return this._renderTwoFactorPage(ctx, "Authenticator verification is disabled.", "success") }
+        return ctx.JSON(struct(Enabled: false))
+    }
+
+    func SignUpPage(ctx *gpphttp.Context) error @{gpphttp.GET("/signup")} {
+        if err := this._prepareRequest(ctx); err != nil { return err }
+        typeName := ctx.Query("type")
+        if !gppAccountsHasType(this.signupTypes, typeName) { typeName = this.signupTypes[0] }
+        return gppAccountsPage(ctx, gppAccountsPageData{Title: "Create account", Kind: "signup", Action: gppAccountsJoinHTTPPath(this.mountPath, "/signup"), ActionBase: this.mountPath, CSRF: ctx.CSRFToken, Type: typeName, Types: this.signupTypes, ReturnTo: ctx.Query("returnTo")})
+    }
+
+    func SignUp(ctx *gpphttp.Context) error @{gpphttp.POST("/signup")} {
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "signup", 10, time.Hour) { return ctx.Text(429, "too many attempts") }
+        if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, err.Error()) }
+        if err := ctx.Request.ParseForm(); err != nil { return ctx.Text(400, "invalid signup form") }
+        typeName := ctx.Request.Form.Get("type")
+        if !gppAccountsHasType(this.signupTypes, typeName) { return ctx.Text(400, "invalid signup type") }
+        email := strings.ToLower(strings.TrimSpace(ctx.Request.Form.Get("email")))
+        password := ctx.Request.Form.Get("password")
+        if len(email) > 254 || !strings.Contains(email, "@") || len(password) < 12 || len(password) > 1024 { return ctx.Text(400, "invalid signup details") }
+        var existingAccountID string
+        existingErr := this.db.QueryRow(fmt.Sprintf("SELECT id FROM %s WHERE email=$1", this.accountsTable), email).Scan(&existingAccountID)
+        if existingErr == nil {
+            return gppAccountsPage(ctx, gppAccountsPageData{Title: "Create account", Kind: "signup", Action: gppAccountsJoinHTTPPath(this.mountPath, "/signup"), ActionBase: this.mountPath, Message: "An account with this email already exists.", MessageKind: "error", CSRF: ctx.Request.Form.Get("csrf"), Type: typeName, ReturnTo: ctx.Request.Form.Get("returnTo"), CurrentEmail: email})
+        }
+        if existingErr != sql.ErrNoRows { return existingErr }
+        fields := map[string][]string{}
+        for key, values := range ctx.Request.Form {
+            if key != "csrf" && key != "type" && key != "email" && key != "password" && key != "returnTo" { fields[key] = append([]string {}, values...) }
+        }
+        request := SignupRequest(Type: typeName, Email: email, Fields: fields)
+        if err := this._beforeSignup(ctx, request); err != nil { return ctx.Text(400, "signup request rejected") }
+        hash, err := gppAccountsPasswordHash(password)
+        if err != nil { return err }
+        id, err := gppAccountsRandomToken(18)
+        if err != nil { return err }
+        verificationToken, err := gppAccountsRandomToken(32)
+        if err != nil { return err }
+        verifyURL := gppAccountsEmailURL(gppAccountsPublicBaseURL(ctx), gppAccountsJoinHTTPPath(this.mountPath, "/verify")+"?token="+url.QueryEscape(verificationToken))
+        if verifyURL == "" { return fmt.Errorf("http: cannot determine the public URL for Accounts email links; set http.Server.BaseURL") }
+        verificationExpiry := time.Now().Add(24 * time.Hour).Unix()
+        tx, err := this.db.Begin()
+        if err != nil { return err }
+        defer tx.Rollback()
+        _, err = tx.Exec(fmt.Sprintf("INSERT INTO %s (id,email,password_hash,signup_type,verified,created_at) VALUES ($1,$2,$3,$4,0,$5)", this.accountsTable), id, email, hash, typeName, time.Now().Unix())
+        if err != nil { return ctx.Text(400, "signup request rejected") }
+        _, err = tx.Exec(fmt.Sprintf("INSERT INTO %s (token_hash,account_id,purpose,expires_at) VALUES ($1,$2,'verify',$3)", this.tokensTable), gppAccountsTokenHash(verificationToken), id, verificationExpiry)
+        if err != nil { return err }
+        account := gpphttp.Account(ID: id, Email: email, SignupType: typeName)
+        if err := tx.Commit(); err != nil { return err }
+        redirect, err := this._afterSignup(ctx, account, request)
+        if err != nil {
+            log.Printf("http: Accounts after-signup hook failed for account %s: %v", account.ID, err)
+            redirect = ""
+        }
+        if err := gppAccountsNotify(this, email, "accounts.verify", map[string]any{"VerificationURL": verifyURL}); err != nil { log.Printf("http: Accounts failed to send verification email: %v", err) }
+        if err := gppAccountsNotify(this, email, "accounts.welcome", nil); err != nil { log.Printf("http: Accounts failed to send welcome email: %v", err) }
+        if local, ok := gppAccountsSafeLocalPath(ctx.Request.Form.Get("returnTo")); ok { ctx.Redirect(local, 303); return nil }
+        if local, ok := gppAccountsSafeLocalPath(redirect); ok { ctx.Redirect(local, 303); return nil }
+        fallback, ok := gppAccountsSafeLocalPath(this._signUpRedirectPath(email))
+        if !ok { fallback = "/" }
+        ctx.Redirect(fallback, 303)
+        return nil
+    }
+
+    func VerifyPage(ctx *gpphttp.Context) error @{gpphttp.GET("/verify")} {
+        if err := this._prepareRequest(ctx); err != nil { return err }
+        token := ctx.Query("token")
+        if token == "" {
+            email := strings.TrimSpace(ctx.Query("email"))
+            if len(email) > 254 { email = "" }
+            message := "Enter your email address and we will send a verification link if the account is waiting for verification."
+            messageKind := "info"
+            notice := ctx.Query("notice")
+            needsVerification := notice == "unverified" || notice == "signup" || notice == "resent"
+            action := gppAccountsJoinHTTPPath(this.mountPath, "/verify")
+            if notice == "signup" { message = fmt.Sprintf("We sent a verification link to %s. Check your inbox.", email); messageKind = "success" }
+            if notice == "unverified" { message = fmt.Sprintf("The account for %s still needs email verification. Check your inbox, or request another link below.", email); messageKind = "warning" }
+            if notice == "resent" { message = "" }
+            if needsVerification { action += "?notice=" + url.QueryEscape(notice) }
+            return gppAccountsPage(ctx, gppAccountsPageData { Title: "Verify account", Kind: "verify", Message: message, MessageKind: messageKind, Action: action, ActionBase: this.mountPath, CSRF: ctx.CSRFToken, CurrentEmail: email, NeedsVerification: needsVerification })
+        }
+        verified, err := this._verifyAccountToken(token)
+        if err != nil { return err }
+        title := "Account not verified"
+        message := "We couldn't verify this account. The link may be invalid or expired."
+        messageKind := "error"
+        if verified {
+            title = "Account verified"
+            message = "Your account is verified. You can now sign in."
+            messageKind = "success"
+        }
+        return gppAccountsPage(ctx, gppAccountsPageData{Title: title, Kind: "verify", Message: message, MessageKind: messageKind, ActionBase: this.mountPath, Token: token})
+    }
+
+    func _verifyAccountToken(token string) (bool, error) {
+        tx, err := this.db.Begin()
+        if err != nil { return false, err }
+        defer tx.Rollback()
+        var accountID string
+        err = tx.QueryRow(fmt.Sprintf("DELETE FROM %s WHERE token_hash=$1 AND purpose='verify' AND expires_at>$2 RETURNING account_id", this.tokensTable), gppAccountsTokenHash(token), time.Now().Unix()).Scan(&accountID)
+        if err == sql.ErrNoRows { return false, nil }
+        if err != nil { return false, err }
+        if _, err := tx.Exec(fmt.Sprintf("UPDATE %s SET verified=1 WHERE id=$1", this.accountsTable), accountID); err != nil { return false, err }
+        if err := tx.Commit(); err != nil { return false, err }
+        return true, nil
+    }
+
+    func Verify(ctx *gpphttp.Context) error @{gpphttp.POST("/verify")} {
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "verify", 5, time.Hour) { return ctx.Text(429, "too many attempts") }
+        if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
+        if err := ctx.Request.ParseForm(); err != nil { return ctx.Text(400, "invalid request") }
+        token := ctx.Request.Form.Get("token")
+        if token == "" {
+            email := strings.ToLower(strings.TrimSpace(ctx.Request.Form.Get("email")))
+            if len(email) > 254 { email = "" }
+            notice := ctx.Query("notice")
+            needsVerification := notice == "unverified" || notice == "signup" || notice == "resent"
+            action := gppAccountsJoinHTTPPath(this.mountPath, "/verify")
+            if needsVerification {
+                action += "?notice=resent&email=" + url.QueryEscape(email)
+            } else if email != "" {
+                action += "?email=" + url.QueryEscape(email)
+            }
+            var accountID string
+            err := this.db.QueryRow(fmt.Sprintf("SELECT id FROM %s WHERE email=$1 AND verified=0", this.accountsTable), email).Scan(&accountID)
+            if err == nil {
+                verificationToken, tokenErr := gppAccountsRandomToken(32)
+                if tokenErr != nil { return tokenErr }
+                expires := time.Now().Add(24 * time.Hour).Unix()
+                if _, err := this.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1 AND purpose='verify'", this.tokensTable), accountID); err != nil { return err }
+                if _, err := this.db.Exec(fmt.Sprintf("INSERT INTO %s (token_hash,account_id,purpose,expires_at) VALUES ($1,$2,'verify',$3)", this.tokensTable), gppAccountsTokenHash(verificationToken), accountID, expires); err != nil { return err }
+                verifyURL := gppAccountsEmailURL(gppAccountsPublicBaseURL(ctx), gppAccountsJoinHTTPPath(this.mountPath, "/verify")+"?token="+url.QueryEscape(verificationToken))
+                if verifyURL != "" {
+                    if err := gppAccountsNotify(this, email, "accounts.verify", map[string]any{"VerificationURL": verifyURL}); err != nil { log.Printf("http: Accounts failed to resend verification email: %v", err) }
+                }
+            } else if err != sql.ErrNoRows { return err }
+            flashMessage := "If an account is waiting for verification, a link will be sent."
+            if needsVerification { flashMessage = "Verification email sent. Check your inbox." }
+            if err := ctx.Flash("success", flashMessage); err != nil { return err }
+            ctx.Redirect(action, stdhttp.StatusSeeOther)
+            return nil
+        }
+        verified, err := this._verifyAccountToken(token)
+        if err != nil { return err }
+        if !verified { return ctx.Text(400, "invalid or expired verification link") }
+        return gppAccountsPage(ctx, gppAccountsPageData{Title: "Account verified", Kind: "verify", Message: "Your account is verified. You can now sign in.", MessageKind: "success", ActionBase: this.mountPath, Token: token})
+    }
+
+    func SignOut(ctx *gpphttp.Context) error @{gpphttp.POST("/signout")} {
+        if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
+        account, err := this._authenticate(ctx)
+        if err != nil { return err }
+        if ctx.Session != nil && ctx.Session.Bearer {
+            authorization := strings.TrimSpace(ctx.Request.Header.Get("Authorization"))
+            _, familyID, _, _, verifyErr := this._verifyJWT(strings.TrimSpace(authorization[len("Bearer "):]))
+            if verifyErr == nil {
+                if _, err := this.db.Exec(fmt.Sprintf("UPDATE %s SET used_at=$1 WHERE family_id=$2 AND used_at=0", this.jwtRefreshTable), time.Now().Unix(), familyID); err != nil { return err }
+            }
+        }
+        cookie, cookieErr := ctx.Request.Cookie(this.sessionCookie.Name)
+        if cookieErr == nil && cookie.Value != "" {
+            if _, err := this.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE token_hash=$1", this.sessionsTable), gppAccountsTokenHash(cookie.Value)); err != nil { return err }
+        }
+        if account != nil { if err := this._afterSignout(ctx, account); err != nil { return err } }
+        this._setCookie(ctx, this.sessionCookie.Name, "", this.sessionCookie.Path, time.Time{}, -1)
+        this._clearOTPChallenge(ctx)
+        fallback, ok := gppAccountsSafeLocalPath(this._signInRedirectPath())
+        if !ok { fallback = "/" }
+        ctx.Redirect(fallback, 303)
+        return nil
+    }
+
+    func DeleteAccountPage(ctx *gpphttp.Context) error @{gpphttp.GET("/delete")} {
+        if err := this._prepareRequest(ctx); err != nil { return err }
+        account, err := this._authenticate(ctx)
+        if err != nil { return err }
+        if account == nil { ctx.Redirect(this._signInPath(), 303); return nil }
+        return gppAccountsPage(ctx, gppAccountsPageData{Title: "Delete account", Kind: "delete", Action: gppAccountsJoinHTTPPath(this.mountPath, "/delete"), ActionBase: this.mountPath, CSRF: ctx.CSRFToken, Message: "This permanently removes your account and signs you out.", MessageKind: "warning"})
+    }
+
+    func ProfileRedirect(ctx *gpphttp.Context) error @{gpphttp.GET("/")} {
+        ctx.Redirect(strings.TrimRight(this.mountPath, "/") + "/", stdhttp.StatusPermanentRedirect)
+        return nil
+    }
+
+    func Profile(ctx *gpphttp.Context) error @{gpphttp.GET("/{$}")} {
+        if err := this._prepareRequest(ctx); err != nil { return err }
+        account, err := this._authenticate(ctx)
+        if err != nil { return err }
+        if account == nil { ctx.Redirect(this._signInPath(), 303); return nil }
+        expiresAt := ""
+        if ctx.Session != nil { expiresAt = ctx.Session.ExpiresAt.Format("Jan 2, 2006, 3:04 PM MST") }
+        accountLinks := []gppAccountsPageLink{}
+        object := this.GppDynamicObject
+        if object == nil { object = this }
+        provider, ok := object.(interface { GppRuntimeClass() *GppClass })
+        if ok {
+            class := provider.GppRuntimeClass()
+            if class != nil {
+                for _, method := range class.Methods {
+                    if method.Static { continue }
+                    titleAnnotation := method.Annotations.Find("gpp.http.Title")
+                    descriptionAnnotation := method.Annotations.Find("gpp.http.Description")
+                    route := method.Annotations.Find("gpp.http.GET")
+                    if titleAnnotation == nil || descriptionAnnotation == nil || route == nil || len(titleAnnotation.Args) == 0 || len(descriptionAnnotation.Args) == 0 || len(route.Args) == 0 { continue }
+                    title, ok := titleAnnotation.Args[0].(string)
+                    if !ok || strings.TrimSpace(title) == "" { continue }
+                    description, ok := descriptionAnnotation.Args[0].(string)
+                    if !ok || strings.TrimSpace(description) == "" { continue }
+                    path, ok := route.Args[0].(string)
+                    if !ok || strings.TrimSpace(path) == "" { continue }
+                    accountLinks = append(accountLinks, gppAccountsPageLink{
+                        Title: title,
+                        Description: description,
+                        Path: gppAccountsJoinHTTPPath(this.mountPath, path),
+                    })
+                }
+            }
+        }
+        return gppAccountsPage(ctx, gppAccountsPageData{Title: "My account", Kind: "profile", ActionBase: this.mountPath, CSRF: ctx.CSRFToken, CurrentEmail: account.Email, SignupType: account.SignupType, ExpiresAt: expiresAt, AllowEmailChange: this.allowEmailChange, AccountLinks: accountLinks})
+    }
+
+    func ChangePasswordPage(ctx *gpphttp.Context) error @{gpphttp.GET("/password")} {
+        if err := this._prepareRequest(ctx); err != nil { return err }
+        account, err := this._authenticate(ctx)
+        if err != nil { return err }
+        if account == nil { ctx.Redirect(this._signInPath(), 303); return nil }
+        return gppAccountsPage(ctx, gppAccountsPageData{Title: "Change password", Kind: "password", Action: gppAccountsJoinHTTPPath(this.mountPath, "/password"), ActionBase: this.mountPath, CSRF: ctx.CSRFToken})
+    }
+
+    func ChangeEmailPage(ctx *gpphttp.Context) error @{gpphttp.GET("/email/change")} {
+        if !this.allowEmailChange { return ctx.Text(stdhttp.StatusNotFound, "not found") }
+        if err := this._prepareRequest(ctx); err != nil { return err }
+        account, err := this._authenticate(ctx)
+        if err != nil { return err }
+        if account == nil { ctx.Redirect(this._signInPath(), 303); return nil }
+        return gppAccountsPage(ctx, gppAccountsPageData{Title: "Change email", Kind: "email-change", Action: gppAccountsJoinHTTPPath(this.mountPath, "/email/change"), ActionBase: this.mountPath, CSRF: ctx.CSRFToken, CurrentEmail: account.Email})
+    }
+
+    func RequestEmailChange(ctx *gpphttp.Context) error @{gpphttp.POST("/email/change")} {
+        if !this.allowEmailChange { return ctx.Text(stdhttp.StatusNotFound, "not found") }
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "email-change", 5, time.Hour) { return ctx.Text(429, "too many attempts") }
+        if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
+        if err := ctx.Request.ParseForm(); err != nil { return ctx.Text(400, "invalid request") }
+        account, err := this._authenticate(ctx)
+        if err != nil { return err }
+        if account == nil { return ctx.Text(401, "sign in required") }
+        newEmail := strings.ToLower(strings.TrimSpace(ctx.Request.Form.Get("email")))
+        if len(newEmail) > 254 || !strings.Contains(newEmail, "@") { return ctx.Text(400, "invalid email address") }
+        if newEmail == account.Email { return ctx.Text(400, "new email must differ from the current email") }
+        passwordOK, err := this._passwordMatches(account.ID, ctx.Request.Form.Get("password"))
+        if err != nil { return err }
+        if !passwordOK { return ctx.Text(400, "current password is incorrect") }
+        token, err := gppAccountsRandomToken(32)
+        if err != nil { return err }
+        if _, err := this.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1", this.emailChangesTable), account.ID); err != nil { return err }
+        expires := time.Now().Add(30 * time.Minute).Unix()
+        if _, err := this.db.Exec(fmt.Sprintf("INSERT INTO %s (token_hash,account_id,new_email,expires_at,created_at) VALUES ($1,$2,$3,$4,$5)", this.emailChangesTable), gppAccountsTokenHash(token), account.ID, newEmail, expires, time.Now().Unix()); err != nil { return err }
+        confirmURL := gppAccountsEmailURL(gppAccountsPublicBaseURL(ctx), gppAccountsJoinHTTPPath(this.mountPath, "/email/confirm")+"?token="+url.QueryEscape(token))
+        if err := gppAccountsNotify(this, newEmail, "accounts.email-change-confirm", map[string]any{"CurrentEmail": account.Email, "ConfirmURL": confirmURL}); err != nil { log.Printf("http: Accounts failed to send email-change confirmation: %v", err) }
+        return gppAccountsPage(ctx, gppAccountsPageData{Title: "Check your email", Kind: "email-change", Action: gppAccountsJoinHTTPPath(this.mountPath, "/email/change"), ActionBase: this.mountPath, Message: "We sent a confirmation link to " + newEmail + ". Check your inbox to confirm the new address.", MessageKind: "success", CSRF: ctx.Request.Form.Get("csrf"), CurrentEmail: account.Email})
+    }
+
+    func ConfirmEmailChangePage(ctx *gpphttp.Context) error @{gpphttp.GET("/email/confirm")} {
+        if !this.allowEmailChange { return ctx.Text(stdhttp.StatusNotFound, "not found") }
+        if err := this._prepareRequest(ctx); err != nil { return err }
+        return gppAccountsPage(ctx, gppAccountsPageData{Title: "Confirm email address", Kind: "email-confirm", Action: gppAccountsJoinHTTPPath(this.mountPath, "/email/confirm"), ActionBase: this.mountPath, CSRF: ctx.CSRFToken, Token: ctx.Query("token")})
+    }
+
+    func ConfirmEmailChange(ctx *gpphttp.Context) error @{gpphttp.POST("/email/confirm")} {
+        if !this.allowEmailChange { return ctx.Text(stdhttp.StatusNotFound, "not found") }
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "email-change-confirm", 5, time.Hour) { return ctx.Text(429, "too many attempts") }
+        if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
+        if err := ctx.Request.ParseForm(); err != nil { return ctx.Text(400, "invalid request") }
+        token := ctx.Request.Form.Get("token")
+        tx, err := this.db.Begin()
+        if err != nil { return err }
+        defer tx.Rollback()
+        var accountID string
+        var newEmail string
+        err = tx.QueryRow(fmt.Sprintf("DELETE FROM %s WHERE token_hash=$1 AND expires_at>$2 RETURNING account_id,new_email", this.emailChangesTable), gppAccountsTokenHash(token), time.Now().Unix()).Scan(&accountID, &newEmail)
+        if err != nil { return ctx.Text(400, "invalid or expired confirmation link") }
+        var oldEmail string
+        if err := tx.QueryRow(fmt.Sprintf("SELECT email FROM %s WHERE id=$1", this.accountsTable), accountID).Scan(&oldEmail); err != nil { return err }
+        if _, err := tx.Exec(fmt.Sprintf("UPDATE %s SET email=$1,verified=1 WHERE id=$2", this.accountsTable), newEmail, accountID); err != nil { return ctx.Text(409, "email address is already in use") }
+        if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1", this.emailChangesTable), accountID); err != nil { return err }
+        if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1", this.sessionsTable), accountID); err != nil { return err }
+        if _, err := tx.Exec(fmt.Sprintf("UPDATE %s SET used_at=$1 WHERE account_id=$2 AND used_at=0", this.jwtRefreshTable), time.Now().Unix(), accountID); err != nil { return err }
+        if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1 AND purpose='reset'", this.tokensTable), accountID); err != nil { return err }
+        if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1", this.otpChallengesTable), accountID); err != nil { return err }
+        if err := tx.Commit(); err != nil { return err }
+        if err := gppAccountsNotify(this, oldEmail, "accounts.email-changed", map[string]any{"NewEmail": newEmail}); err != nil { log.Printf("http: Accounts failed to notify old email address: %v", err) }
+        if err := gppAccountsNotify(this, newEmail, "accounts.email-changed", map[string]any{"OldEmail": oldEmail}); err != nil { log.Printf("http: Accounts failed to notify new email address: %v", err) }
+        this._setCookie(ctx, this.sessionCookie.Name, "", this.sessionCookie.Path, time.Time{}, -1)
+        this._setCookie(ctx, "gpp_csrf", "", "/", time.Time{}, -1)
+        return ctx.Text(200, "Email address confirmed. Sign in again with your new email.")
+    }
+
+    func ChangePassword(ctx *gpphttp.Context) error @{gpphttp.POST("/password")} {
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "password-change", 5, time.Hour) { return ctx.Text(429, "too many attempts") }
+        if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
+        if err := ctx.Request.ParseForm(); err != nil { return ctx.Text(400, "invalid request") }
+        account, err := this._authenticate(ctx)
+        if err != nil { return err }
+        if account == nil { return ctx.Text(401, "sign in required") }
+
+        currentPassword := ctx.Request.Form.Get("currentPassword")
+        newPassword := ctx.Request.Form.Get("newPassword")
+        if len(currentPassword) > 1024 { return this.flashFormError(ctx, "Invalid current password.") }
+        if len(newPassword) < 12 || len(newPassword) > 1024 { return this.flashFormError(ctx, "New password must be between 12 and 1024 characters.") }
+        if newPassword != ctx.Request.Form.Get("confirmPassword") { return this.flashFormError(ctx, "New passwords do not match.") }
+        if newPassword == currentPassword { return this.flashFormError(ctx, "New password must differ from the current password.") }
+        passwordOK, err := this._passwordMatches(account.ID, currentPassword)
+        if err != nil { return err }
+        if !passwordOK { return this.flashFormError(ctx, "Current password is incorrect.") }
+        hash, err := gppAccountsPasswordHash(newPassword)
+        if err != nil { return err }
+
+        currentCookieHash := ""
+        currentFamilyID := ""
+        if ctx.Session != nil && ctx.Session.Bearer {
+            authorization := strings.TrimSpace(ctx.Request.Header.Get("Authorization"))
+            _, familyID, _, _, verifyErr := this._verifyJWT(strings.TrimSpace(authorization[len("Bearer "):]))
+            if verifyErr != nil { return ctx.Text(401, "sign in required") }
+            currentFamilyID = familyID
+        } else {
+            cookie, cookieErr := ctx.Request.Cookie(this.sessionCookie.Name)
+            if cookieErr != nil || cookie.Value == "" { return ctx.Text(401, "sign in required") }
+            currentCookieHash = gppAccountsTokenHash(cookie.Value)
+        }
+
+        tx, err := this.db.Begin()
+        if err != nil { return err }
+        defer tx.Rollback()
+        if _, err := tx.Exec(fmt.Sprintf("UPDATE %s SET password_hash=$1 WHERE id=$2", this.accountsTable), hash, account.ID); err != nil { return err }
+        if currentCookieHash != "" {
+            if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1 AND token_hash<>$2", this.sessionsTable), account.ID, currentCookieHash); err != nil { return err }
+        } else if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1", this.sessionsTable), account.ID); err != nil { return err }
+        if currentFamilyID != "" {
+            if _, err := tx.Exec(fmt.Sprintf("UPDATE %s SET used_at=$1 WHERE account_id=$2 AND family_id<>$3 AND used_at=0", this.jwtRefreshTable), time.Now().Unix(), account.ID, currentFamilyID); err != nil { return err }
+        } else if _, err := tx.Exec(fmt.Sprintf("UPDATE %s SET used_at=$1 WHERE account_id=$2 AND used_at=0", this.jwtRefreshTable), time.Now().Unix(), account.ID); err != nil { return err }
+        if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1 AND purpose='reset'", this.tokensTable), account.ID); err != nil { return err }
+        if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1", this.otpChallengesTable), account.ID); err != nil { return err }
+        if err := tx.Commit(); err != nil { return err }
+
+        if err := gppAccountsNotify(this, account.Email, "accounts.password-changed", nil); err != nil { log.Printf("http: Accounts failed to send password-change email: %v", err) }
+        if err := this._afterPasswordChange(ctx, account); err != nil { log.Printf("http: Accounts after-password-change hook failed for account %s: %v", account.ID, err) }
+        if err := ctx.Flash("success", "Your password has been changed."); err != nil { return err }
+        ctx.Redirect(gppAccountsJoinHTTPPath(this.mountPath, "/password"), 303)
+        return nil
+    }
+
+    // Sessions lists the caller's active browser and JWT sessions. IDs are
+    // opaque revocation handles, never credentials.
+    func Sessions(ctx *gpphttp.Context) error @{gpphttp.GET("/sessions"), gpphttp.Auth} {
+        account, err := this._authenticate(ctx)
+        if err != nil { return err }
+        if account == nil { return ctx.Text(401, "sign in required") }
+
+        currentCookieHash := ""
+        currentFamilyID := ""
+        if ctx.Session != nil && ctx.Session.Bearer {
+            authorization := strings.TrimSpace(ctx.Request.Header.Get("Authorization"))
+            _, currentFamilyID, _, _, err = this._verifyJWT(strings.TrimSpace(authorization[len("Bearer "):]))
+            if err != nil { return ctx.Text(401, "sign in required") }
+        } else if cookie, cookieErr := ctx.Request.Cookie(this.sessionCookie.Name); cookieErr == nil {
+            currentCookieHash = gppAccountsTokenHash(cookie.Value)
+        }
+
+        sessions := []gppAccountsSessionInfo{}
+        rows, err := this.db.Query(fmt.Sprintf("SELECT token_hash,created_at,expires_at FROM %s WHERE account_id=$1 AND expires_at>$2 ORDER BY created_at DESC", this.sessionsTable), account.ID, time.Now().Unix())
+        if err != nil { return err }
+        for rows.Next() {
+            item := gppAccountsSessionInfo{}
+            var createdAt int64
+            var expiresAt int64
+            if err := rows.Scan(&item.ID, &createdAt, &expiresAt); err != nil { rows.Close(); return err }
+            item.ID = "cookie:" + item.ID
+            item.Kind = "cookie"
+            item.Current = currentCookieHash != "" && strings.TrimPrefix(item.ID, "cookie:") == currentCookieHash
+            item.CreatedAt = time.Unix(createdAt, 0)
+            item.ExpiresAt = time.Unix(expiresAt, 0)
+            sessions = append(sessions, item)
+        }
+        if err := rows.Err(); err != nil { rows.Close(); return err }
+        if err := rows.Close(); err != nil { return err }
+
+        rows, err = this.db.Query(fmt.Sprintf("SELECT family_id,MAX(created_at),MAX(expires_at) FROM %s WHERE account_id=$1 AND used_at=0 AND expires_at>$2 GROUP BY family_id ORDER BY MAX(created_at) DESC", this.jwtRefreshTable), account.ID, time.Now().Unix())
+        if err != nil { return err }
+        for rows.Next() {
+            item := gppAccountsSessionInfo{Kind: "jwt"}
+            var createdAt int64
+            var expiresAt int64
+            if err := rows.Scan(&item.ID, &createdAt, &expiresAt); err != nil { rows.Close(); return err }
+            item.ID = "jwt:" + item.ID
+            item.Current = currentFamilyID != "" && strings.TrimPrefix(item.ID, "jwt:") == currentFamilyID
+            item.CreatedAt = time.Unix(createdAt, 0)
+            item.ExpiresAt = time.Unix(expiresAt, 0)
+            sessions = append(sessions, item)
+        }
+        if err := rows.Err(); err != nil { rows.Close(); return err }
+        if err := rows.Close(); err != nil { return err }
+        if gppAccountsHTMLRequest(ctx) {
+            if err := this._prepareRequest(ctx); err != nil { return err }
+            return gppAccountsPage(ctx, gppAccountsPageData{Title: "Sessions", Kind: "sessions", ActionBase: this.mountPath, CSRF: ctx.CSRFToken, Sessions: sessions})
+        }
+        return ctx.JSON(struct(Sessions: sessions))
+    }
+
+    // RevokeSession revokes an ID returned by GET /sessions. Cookie requests
+    // require CSRF validation; bearer requests are authenticated by their JWT.
+    func RevokeSession(ctx *gpphttp.Context) error @{gpphttp.POST("/sessions/revoke"), gpphttp.Auth} {
+        if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
+        if err := ctx.Request.ParseForm(); err != nil { return ctx.Text(400, "invalid request") }
+        account, err := this._authenticate(ctx)
+        if err != nil { return err }
+        if account == nil { return ctx.Text(401, "sign in required") }
+        id := ctx.Request.Form.Get("id")
+        if strings.HasPrefix(id, "cookie:") {
+            tokenHash := strings.TrimPrefix(id, "cookie:")
+            result, err := this.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE token_hash=$1 AND account_id=$2", this.sessionsTable), tokenHash, account.ID)
+            if err != nil { return err }
+            count, err := result.RowsAffected()
+            if err != nil { return err }
+            if count == 0 { return ctx.Text(404, "session not found") }
+            current := false
+            if cookie, cookieErr := ctx.Request.Cookie(this.sessionCookie.Name); cookieErr == nil && gppAccountsTokenHash(cookie.Value) == tokenHash {
+                current = true
+                this._setCookie(ctx, this.sessionCookie.Name, "", this.sessionCookie.Path, time.Time{}, -1)
+            }
+            if gppAccountsHTMLRequest(ctx) {
+                if current {
+                    if err := ctx.Flash("success", "This session has been signed out."); err != nil { return err }
+                    ctx.Redirect(gppAccountsJoinHTTPPath(this.mountPath, "/signin"), 303)
+                } else {
+                    if err := ctx.Flash("success", "Session signed out."); err != nil { return err }
+                    ctx.Redirect(gppAccountsJoinHTTPPath(this.mountPath, "/sessions"), 303)
+                }
+                return nil
+            }
+            return this._noContent(ctx)
+        }
+        if strings.HasPrefix(id, "jwt:") {
+            familyID := strings.TrimPrefix(id, "jwt:")
+            result, err := this.db.Exec(fmt.Sprintf("UPDATE %s SET used_at=$1 WHERE account_id=$2 AND family_id=$3 AND used_at=0", this.jwtRefreshTable), time.Now().Unix(), account.ID, familyID)
+            if err != nil { return err }
+            count, err := result.RowsAffected()
+            if err != nil { return err }
+            if count == 0 { return ctx.Text(404, "session not found") }
+            if gppAccountsHTMLRequest(ctx) {
+                if err := ctx.Flash("success", "Session signed out."); err != nil { return err }
+                ctx.Redirect(gppAccountsJoinHTTPPath(this.mountPath, "/sessions"), 303)
+                return nil
+            }
+            return this._noContent(ctx)
+        }
+        return ctx.Text(400, "invalid session id")
+    }
+
+    // RevokeAllSessions signs the account out of every browser and JWT session.
+    func RevokeAllSessions(ctx *gpphttp.Context) error @{gpphttp.POST("/sessions/revoke-all"), gpphttp.Auth} {
+        if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
+        account, err := this._authenticate(ctx)
+        if err != nil { return err }
+        if account == nil { return ctx.Text(401, "sign in required") }
+        tx, err := this.db.Begin()
+        if err != nil { return err }
+        defer tx.Rollback()
+        if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1", this.sessionsTable), account.ID); err != nil { return err }
+        if _, err := tx.Exec(fmt.Sprintf("UPDATE %s SET used_at=$1 WHERE account_id=$2 AND used_at=0", this.jwtRefreshTable), time.Now().Unix(), account.ID); err != nil { return err }
+        if err := tx.Commit(); err != nil { return err }
+        this._setCookie(ctx, this.sessionCookie.Name, "", this.sessionCookie.Path, time.Time{}, -1)
+        if gppAccountsHTMLRequest(ctx) {
+            if err := ctx.Flash("success", "All sessions have been signed out."); err != nil { return err }
+            ctx.Redirect(gppAccountsJoinHTTPPath(this.mountPath, "/signin"), 303)
+            return nil
+        }
+        return this._noContent(ctx)
+    }
+
+    // RecoverTwoFactor is intended for an application-owned, strongly
+    // verified recovery route. It requires an explicit identity check.
+    func RecoverTwoFactor(ctx *gpphttp.Context, accountID string, authorize func(ctx *gpphttp.Context, account *gpphttp.Account) error) error {
+        if authorize == nil { return fmt.Errorf("http: two-factor recovery requires application authorization") }
+        account := gpphttp.Account{}
+        var verified int
+        if err := this.db.QueryRow(fmt.Sprintf("SELECT id,email,signup_type,verified FROM %s WHERE id=$1", this.accountsTable), accountID).Scan(&account.ID, &account.Email, &account.SignupType, &verified); err != nil { return err }
+        account.Verified = verified != 0
+        if err := authorize(ctx, &account); err != nil { return err }
+        tx, err := this.db.Begin()
+        if err != nil { return err }
+        defer tx.Rollback()
+        if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1", this.twoFactorTable), account.ID); err != nil { return err }
+        if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1", this.recoveryCodesTable), account.ID); err != nil { return err }
+        if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1", this.otpChallengesTable), account.ID); err != nil { return err }
+        if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1", this.sessionsTable), account.ID); err != nil { return err }
+        if _, err := tx.Exec(fmt.Sprintf("UPDATE %s SET used_at=$1 WHERE account_id=$2 AND used_at=0", this.jwtRefreshTable), time.Now().Unix(), account.ID); err != nil { return err }
+        if err := tx.Commit(); err != nil { return err }
+        if err := gppAccountsNotify(this, account.Email, "accounts.two-factor-reset", nil); err != nil { log.Printf("http: Accounts failed to send two-factor reset email: %v", err) }
+        return nil
+    }
+
+    func DeleteAccount(ctx *gpphttp.Context) error @{gpphttp.POST("/delete")} {
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "delete", 5, time.Hour) { return ctx.Text(429, "too many attempts") }
+        if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
+        if err := ctx.Request.ParseForm(); err != nil { return ctx.Text(400, "invalid request") }
+        account, err := this._authenticate(ctx)
+        if err != nil { return err }
+        if account == nil { return ctx.Text(401, "sign in required") }
+        var passwordHash string
+        err = this.db.QueryRow(fmt.Sprintf("SELECT password_hash FROM %s WHERE id=$1", this.accountsTable), account.ID).Scan(&passwordHash)
+        if err != nil { return err }
+        if !gppAccountsVerifyPassword(ctx.Request.Form.Get("password"), passwordHash) { return ctx.Text(400, "account deletion rejected") }
+        if err := this._beforeDeleteAccount(ctx, account); err != nil { return ctx.Text(400, "account deletion rejected") }
+
+        tx, err := this.db.Begin()
+        if err != nil { return err }
+        defer tx.Rollback()
+        if err := this._deleteAccountData(ctx, account, tx); err != nil { return err }
+        for _, table := range []string { this.tokensTable, this.sessionsTable, this.rolesTable, this.twoFactorTable, this.otpChallengesTable, this.recoveryCodesTable, this.jwtRefreshTable, this.emailChangesTable } {
+            if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1", table), account.ID); err != nil { return err }
+        }
+        if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE id=$1", this.accountsTable), account.ID); err != nil { return err }
+        if err := tx.Commit(); err != nil { return err }
+
+        if err := gppAccountsNotify(this, account.Email, "accounts.deleted", nil); err != nil { log.Printf("http: Accounts failed to send account deletion email: %v", err) }
+        if err := this._afterDeleteAccount(ctx, account); err != nil { log.Printf("http: Accounts after-delete hook failed for account %s: %v", account.ID, err) }
+        this._setCookie(ctx, this.sessionCookie.Name, "", this.sessionCookie.Path, time.Time{}, -1)
+        this._setCookie(ctx, "gpp_csrf", "", "/", time.Time{}, -1)
+        return gppAccountsPage(ctx, gppAccountsPageData{Title: "Account deleted", Kind: "deleted", Message: "Your account has been deleted and you have been signed out.", MessageKind: "success"})
+    }
+
+    func ForgotPage(ctx *gpphttp.Context) error @{gpphttp.GET("/forgot")} {
+        if err := this._prepareRequest(ctx); err != nil { return err }
+        return gppAccountsPage(ctx, gppAccountsPageData{Title: "Reset password", Kind: "forgot", Action: gppAccountsJoinHTTPPath(this.mountPath, "/forgot"), ActionBase: this.mountPath, CSRF: ctx.CSRFToken})
+    }
+
+    func Forgot(ctx *gpphttp.Context) error @{gpphttp.POST("/forgot")} {
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "recovery", 5, time.Hour) { return ctx.Text(429, "too many attempts") }
+        if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
+        if err := ctx.Request.ParseForm(); err != nil { return ctx.Text(400, "invalid request") }
+        email := strings.ToLower(strings.TrimSpace(ctx.Request.Form.Get("email")))
+        if len(email) > 254 { email = "" }
+        message := "If an account exists for that email, a reset link will be sent."
+        allowed, limitErr := gppAccountsAllowStoredAttempt(this.db, this.rateLimitsTable, "password-recovery", email, 5, time.Hour)
+        if limitErr != nil { return limitErr }
+        if !allowed { return gppAccountsPage(ctx, gppAccountsPageData{Title: "Reset password", Kind: "forgot", Action: gppAccountsJoinHTTPPath(this.mountPath, "/forgot"), ActionBase: this.mountPath, Message: message, MessageKind: "info", CSRF: ctx.Request.Form.Get("csrf")}) }
+        account := gpphttp.Account{}
+        err := this.db.QueryRow(fmt.Sprintf("SELECT id,email,signup_type FROM %s WHERE email=$1 AND verified=1", this.accountsTable), email).Scan(&account.ID, &account.Email, &account.SignupType)
+        if err == nil {
+            account.Verified = true
+            token, tokenErr := gppAccountsRandomToken(32)
+            if tokenErr != nil { return tokenErr }
+            expires := time.Now().Add(30 * time.Minute).Unix()
+            if _, err := this.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1 AND purpose='reset'", this.tokensTable), account.ID); err != nil { return err }
+            if _, err := this.db.Exec(fmt.Sprintf("INSERT INTO %s (token_hash,account_id,purpose,expires_at) VALUES ($1,$2,'reset',$3)", this.tokensTable), gppAccountsTokenHash(token), account.ID, expires); err != nil { return err }
+            resetURL := gppAccountsEmailURL(gppAccountsPublicBaseURL(ctx), gppAccountsJoinHTTPPath(this.mountPath, "/reset")+"?token="+url.QueryEscape(token))
+            if resetURL != "" {
+                if err := gppAccountsNotify(this, account.Email, "accounts.password-reset", map[string]any{"ResetURL": resetURL}); err != nil { log.Printf("http: Accounts failed to send password reset email: %v", err) }
+                if err := this._afterForgot(ctx, &account, resetURL); err != nil { log.Printf("http: Accounts after-forgot hook failed for account %s: %v", account.ID, err) }
+            }
+        } else if err != sql.ErrNoRows { return err }
+        return gppAccountsPage(ctx, gppAccountsPageData{Title: "Reset password", Kind: "forgot", Action: gppAccountsJoinHTTPPath(this.mountPath, "/forgot"), ActionBase: this.mountPath, Message: message, MessageKind: "info", CSRF: ctx.Request.Form.Get("csrf")})
+    }
+
+    func ResetPage(ctx *gpphttp.Context) error @{gpphttp.GET("/reset")} {
+        if err := this._prepareRequest(ctx); err != nil { return err }
+        token := ctx.Query("token")
+        return gppAccountsPage(ctx, gppAccountsPageData{Title: "Choose a new password", Kind: "reset", Action: gppAccountsJoinHTTPPath(this.mountPath, "/reset"), ActionBase: this.mountPath, CSRF: ctx.CSRFToken, Token: token})
+    }
+
+    func Reset(ctx *gpphttp.Context) error @{gpphttp.POST("/reset")} {
+        if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "reset", 5, time.Hour) { return ctx.Text(429, "too many attempts") }
+        if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
+        if err := ctx.Request.ParseForm(); err != nil { return ctx.Text(400, "invalid request") }
+        token := ctx.Request.Form.Get("token")
+        password := ctx.Request.Form.Get("password")
+        if len(password) < 12 || len(password) > 1024 { return ctx.Text(400, "invalid password") }
+        tx, err := this.db.Begin()
+        if err != nil { return err }
+        defer tx.Rollback()
+        var accountID string
+        err = tx.QueryRow(fmt.Sprintf("DELETE FROM %s WHERE token_hash=$1 AND purpose='reset' AND expires_at>$2 RETURNING account_id", this.tokensTable), gppAccountsTokenHash(token), time.Now().Unix()).Scan(&accountID)
+        if err != nil { return ctx.Text(400, "invalid or expired reset link") }
+        var accountEmail string
+        if err := tx.QueryRow(fmt.Sprintf("SELECT email FROM %s WHERE id=$1", this.accountsTable), accountID).Scan(&accountEmail); err != nil { return err }
+        hash, err := gppAccountsPasswordHash(password)
+        if err != nil { return err }
+        if _, err := tx.Exec(fmt.Sprintf("UPDATE %s SET password_hash=$1 WHERE id=$2", this.accountsTable), hash, accountID); err != nil { return err }
+        if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1", this.sessionsTable), accountID); err != nil { return err }
+        if _, err := tx.Exec(fmt.Sprintf("UPDATE %s SET used_at=$1 WHERE account_id=$2 AND used_at=0", this.jwtRefreshTable), time.Now().Unix(), accountID); err != nil { return err }
+        if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1 AND purpose='reset'", this.tokensTable), accountID); err != nil { return err }
+        if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1", this.otpChallengesTable), accountID); err != nil { return err }
+        if err := tx.Commit(); err != nil { return err }
+        if err := gppAccountsNotify(this, accountEmail, "accounts.password-reset-complete", nil); err != nil { log.Printf("http: Accounts failed to send password-reset completion email: %v", err) }
+        ctx.Redirect(this._signInPath(), 303)
+        return nil
+    }
+
+    func GrantRole(accountID string, role string) error {
+        if strings.TrimSpace(role) == "" { return fmt.Errorf("http: role cannot be empty") }
+        _, err := this.db.Exec(fmt.Sprintf("INSERT INTO %s (account_id,role) VALUES ($1,$2) ON CONFLICT(account_id,role) DO NOTHING", this.rolesTable), accountID, role)
+        return err
+    }
+
+    func RevokeRole(accountID string, role string) error {
+        _, err := this.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1 AND role=$2", this.rolesTable), accountID, role)
+        return err
+    }
+}
+
+func gppAccountsValidateTypes(types []string) error {
+    if len(types) == 0 { return fmt.Errorf("http: Accounts requires at least one signup type") }
+    seen := map[string]bool{}
+    for _, name := range types {
+        if name == "" || len(name) > 48 || !gppAccountsValidIdentifier(strings.ReplaceAll(name, "-", "_")) { return fmt.Errorf("http: invalid signup type %q", name) }
+        if seen[name] { return fmt.Errorf("http: duplicate signup type %q", name) }
+        seen[name] = true
+    }
+    return nil
+}
+
+func gppAccountsHasType(types []string, candidate string) bool {
+    for _, name := range types { if name == candidate { return true } }
+    return false
+}

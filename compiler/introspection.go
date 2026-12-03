@@ -20,6 +20,13 @@ func newIntrospectionContext(classes map[string]*ClassDecl) *introspectionContex
 }
 
 func fileUsesIntrospection(file *File) bool {
+	imports, _ := goImports(file)
+	for _, imported := range imports {
+		importPath, err := strconv.Unquote(imported.Path.Value)
+		if err == nil && importPath == "gpp/csv" {
+			return true
+		}
+	}
 	for _, declaration := range file.Decls {
 		switch value := declaration.(type) {
 		case *MixedDecl:
@@ -85,6 +92,23 @@ func introspectionRuntimeDefinitionsWithAliases(fmtAlias, reflectAlias, strconvA
 }
 
 func GppInvocationError(message string) error { return gppFmt.Errorf("%s", message) }
+
+func GppCSVParseBool(value string) (bool, error) {
+	if value == "" { return false, nil }
+	return gppStrconv.ParseBool(value)
+}
+func GppCSVParseInt(value string, bits int) (int64, error) {
+	if value == "" { return 0, nil }
+	return gppStrconv.ParseInt(value, 10, bits)
+}
+func GppCSVParseUint(value string, bits int) (uint64, error) {
+	if value == "" { return 0, nil }
+	return gppStrconv.ParseUint(value, 10, bits)
+}
+func GppCSVParseFloat(value string, bits int) (float64, error) {
+	if value == "" { return 0, nil }
+	return gppStrconv.ParseFloat(value, bits)
+}
 type GppAnnotationType struct {
 	Name     string
 	FullName string
@@ -186,12 +210,15 @@ type GppParameter struct {
 	Name        string
 	Type        *GppType
 	Annotations GppAnnotations
+	ParseCSV    func(string) (any, error)
 }
 
 type GppClass struct {
 	Name        string
 	Package     string
 	DecodeGOB   func([]byte) (any, error)
+	CSVNew      func() any
+	CSVAfterInit func(any)
 	Parents     []*GppClass
 	Fields      []GppField
 	Methods     []GppMethod
@@ -444,14 +471,24 @@ func emitClassDescriptor(out *strings.Builder, class *ClassDecl, classes map[str
 		}
 		decodeGOB = fmt.Sprintf("func(data []byte) (any, error) { value := &%s{}; if err := %s(data, value); err != nil { return nil, err }; return value, nil }", class.Name, decoderCall)
 	}
-	fmt.Fprintf(out, "var Gpp%sClass = &GppClass{Name: %q, Package: %q, DecodeGOB: %s, Parents: %s, Annotations: %s, Methods: []GppMethod{\n", class.Name, class.Name, templatePackageScope(context.ModulePath, context.Package), decodeGOB, parents, annotationUsesLiteral(class.Annotations, context))
+	csvAfterInit, err := csvAfterInitLiteral(class, classes)
+	if err != nil {
+		return err
+	}
+	csvNew := fmt.Sprintf("func() any { return &%s{} }", class.Name)
+	fmt.Fprintf(out, "var Gpp%sClass = &GppClass{Name: %q, Package: %q, DecodeGOB: %s, CSVNew: %s, CSVAfterInit: %s, Parents: %s, Annotations: %s, Methods: []GppMethod{\n", class.Name, class.Name, templatePackageScope(context.ModulePath, context.Package), decodeGOB, csvNew, csvAfterInit, parents, annotationUsesLiteral(class.Annotations, context))
 	methods, err := effectiveMethodDescriptors(class, classes, map[*ClassDecl]bool{})
 	if err != nil {
 		return err
 	}
 	for _, descriptor := range methods {
 		invoker := "nil"
-		if descriptor.Owner == class.Name && len(descriptor.Method.Annotations) > 0 && len(descriptor.Method.TypeParamsAST) == 0 && !methodHasVariadicParameter(descriptor.Method) {
+		if descriptor.Method.Name == "init" && len(descriptor.Method.TypeParamsAST) == 0 && !methodHasVariadicParameter(descriptor.Method) {
+			invoker, err = initializerInvocationLiteral(descriptor.Method, descriptor.Owner, classes, context)
+			if err != nil {
+				return err
+			}
+		} else if descriptor.Owner == class.Name && len(descriptor.Method.Annotations) > 0 && len(descriptor.Method.TypeParamsAST) == 0 && !methodHasVariadicParameter(descriptor.Method) {
 			invoker, err = methodInvocationLiteral(descriptor.Method, context)
 			if err != nil {
 				return err
@@ -524,6 +561,54 @@ func emitClassDescriptor(out *strings.Builder, class *ClassDecl, classes map[str
 	fmt.Fprintf(out, "\t__gppRegisterClass(Gpp%sClass)\n", class.Name)
 	out.WriteString("}\n\n")
 	return nil
+}
+
+func csvAfterInitLiteral(class *ClassDecl, classes map[string]*ClassDecl) (string, error) {
+	hooks, err := classAfterInitMethods(class, classes, nil, map[*ClassDecl]bool{})
+	if err != nil {
+		return "", err
+	}
+	if len(hooks) == 0 {
+		return "nil", nil
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "func(root any) { value, ok := root.(*%s); if !ok || value == nil { return }\n", class.Name)
+	for _, hook := range hooks {
+		path := append(append([]string(nil), hook.Path...), hook.Method)
+		fmt.Fprintf(&out, "value.%s()\n", strings.Join(path, "."))
+	}
+	out.WriteString("}")
+	return out.String(), nil
+}
+
+func initializerInvocationLiteral(method Method, owner string, classes map[string]*ClassDecl, context constructorContext) (string, error) {
+	parameters, err := parameterInfosForMethod(method)
+	if err != nil {
+		return "", err
+	}
+	helper := constructorInitializerHelperName(method)
+	var out strings.Builder
+	out.WriteString("func(receiver any, args []any) ([]any, error) {\n")
+	parameterTypes := make([]string, 0, len(parameters))
+	arguments := make([]string, 0, len(parameters))
+	for index, parameter := range parameters {
+		name := methodOutputNameForParameter(parameter.Name, index)
+		parameterType := qualifyInheritedMethodTypes(parameter.typeText(), method, owner, classes, context)
+		parameterType = transformPolymorphicType(parameterType, context)
+		parameterTypes = append(parameterTypes, name+" "+parameterType)
+		arguments = append(arguments, name)
+	}
+	fmt.Fprintf(&out, "type invoker interface { %s(%s) error }\n", helper, strings.Join(parameterTypes, ", "))
+	fmt.Fprintf(&out, "target, ok := receiver.(invoker); if !ok { return nil, __gppInvocationError(%q) }\n", "receiver does not implement "+helper)
+	fmt.Fprintf(&out, "if len(args) != %d { return nil, __gppInvocationError(%q) }\n", len(parameters), fmt.Sprintf("%s expects %d arguments", helper, len(parameters)))
+	for index, parameter := range parameters {
+		name := methodOutputNameForParameter(parameter.Name, index)
+		parameterType := qualifyInheritedMethodTypes(parameter.typeText(), method, owner, classes, context)
+		parameterType = transformPolymorphicType(parameterType, context)
+		fmt.Fprintf(&out, "%s, ok := args[%d].(%s); if !ok { return nil, __gppInvocationError(%q) }\n", name, index, parameterType, fmt.Sprintf("argument %d has the wrong type", index+1))
+	}
+	fmt.Fprintf(&out, "return nil, target.%s(%s)\n}", helper, strings.Join(arguments, ", "))
+	return out.String(), nil
 }
 
 // methodInvocationLiteral emits a typed adapter for annotated instance methods.
@@ -713,9 +798,57 @@ func methodParametersLiteral(method Method, context constructorContext) string {
 	}
 	parts := make([]string, 0, len(parameters))
 	for _, parameter := range parameters {
-		parts = append(parts, fmt.Sprintf("GppParameter{Name: %q, Type: &GppType{Name: %q}, Annotations: %s}", parameter.Name, parameter.typeText(), annotationUsesLiteral(method.ParameterAnnotations[parameter.Name], context)))
+		parts = append(parts, fmt.Sprintf("GppParameter{Name: %q, Type: &GppType{Name: %q}, Annotations: %s, ParseCSV: %s}", parameter.Name, parameter.typeText(), annotationUsesLiteral(method.ParameterAnnotations[parameter.Name], context), csvTypeParserLiteral(parameter.typeText(), context)))
 	}
 	return "[]GppParameter{" + strings.Join(parts, ", ") + "}"
+}
+
+func csvTypeParserLiteral(typeName string, context constructorContext) string {
+	name := strings.TrimSpace(typeName)
+	if strings.HasPrefix(name, "*") || strings.HasPrefix(name, "[]") {
+		return "nil"
+	}
+	parseType := name
+	if enum := context.Enums[name]; enum != nil {
+		if enum.BackingTypeAST != nil {
+			if source, err := typeNodeSource(enum.BackingTypeAST); err == nil {
+				parseType = strings.TrimSpace(source)
+			}
+		}
+	}
+	runtime := ""
+	if context.IntrospectionRuntimeImport != "" {
+		runtime = "gppRuntime."
+	}
+	castType := transformPolymorphicType(name, context)
+	switch parseType {
+	case "string":
+		return fmt.Sprintf("func(value string) (any, error) { return %s(value), nil }", castType)
+	case "bool":
+		return fmt.Sprintf("func(value string) (any, error) { parsed, err := %sGppCSVParseBool(value); if err != nil { return nil, err }; return %s(parsed), nil }", runtime, castType)
+	case "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "float32", "float64":
+		helper := "GppCSVParseInt"
+		bits := 0
+		if strings.HasPrefix(parseType, "uint") || parseType == "uintptr" {
+			helper = "GppCSVParseUint"
+		}
+		if strings.HasPrefix(parseType, "float") {
+			helper = "GppCSVParseFloat"
+		}
+		switch parseType {
+		case "int8", "uint8":
+			bits = 8
+		case "int16", "uint16":
+			bits = 16
+		case "int32", "uint32", "float32":
+			bits = 32
+		case "int64", "uint64", "float64":
+			bits = 64
+		}
+		return fmt.Sprintf("func(value string) (any, error) { parsed, err := %s%s(value, %d); if err != nil { return nil, err }; return %s(parsed), nil }", runtime, helper, bits, castType)
+	default:
+		return "nil"
+	}
 }
 
 func methodResultLiteral(method Method) string {

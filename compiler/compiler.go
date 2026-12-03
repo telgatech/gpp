@@ -20,8 +20,10 @@ import (
 )
 
 type CompileOptions struct {
-	ModulePath        string
-	ProjectRoot       string
+	ModulePath  string
+	ProjectRoot string
+	// CompilerIdentity invalidates incremental output when the compiler build changes.
+	CompilerIdentity  string
 	Development       bool
 	NoPrelude         bool
 	NoStdlib          bool
@@ -214,6 +216,11 @@ func CompileProgramWithOptions(program *Program, outputDir string, options Compi
 		}
 		if programUsesModule(model, "gopkg.in/yaml.v3") {
 			if err := ensureGoModuleRequirement(outputDir, "gopkg.in/yaml.v3", "v3.0.1"); err != nil {
+				return err
+			}
+		}
+		if programUsesModule(model, "github.com/boombuler/barcode") || programUsesModule(model, "github.com/boombuler/barcode/qr") {
+			if err := ensureGoModuleRequirement(outputDir, "github.com/boombuler/barcode", "v1.1.1"); err != nil {
 				return err
 			}
 		}
@@ -485,6 +492,7 @@ func emitPackageFiles(files []*File, outputDir string, options CompileOptions, m
 	ternary := &ternaryContext{}
 	preludeEmitted := false
 	output := generatedPackageOutput{Fingerprint: fingerprint, Files: make(map[string]string, len(files))}
+	staticSelfSpecializations := map[string]staticSelfSpecialization{}
 	nativeFunctionReturns := map[string][]string{}
 	ambiguousNativeFunctionReturns := map[string]bool{}
 	for _, packageFile := range files {
@@ -496,6 +504,7 @@ func emitPackageFiles(files []*File, outputDir string, options CompileOptions, m
 			return generatedPackageOutput{}, diagnosticAt(file.Name, Span{}, err)
 		}
 		context.GeneratedFilePath = outputPaths[file]
+		context.StaticSelfSpecializations = &staticSelfSpecializations
 		context.Overloads.NativeFunctionReturns = nativeFunctionReturns
 		context.Records = records
 		context.Introspection = introspection
@@ -572,7 +581,8 @@ func generatedPackageFingerprints(program *Program, model *SemanticModel, option
 	localFingerprints := make(map[string]string, len(filesByPackage))
 	for packageName, files := range filesByPackage {
 		h := sha256.New()
-		writePackageHashPart(h, "package-fingerprint-version=11")
+		writePackageHashPart(h, "package-fingerprint-version=12")
+		writePackageHashPart(h, "compiler-identity="+options.CompilerIdentity)
 		writePackageHashPart(h, "package="+packageName)
 		for _, file := range files {
 			writePackageHashPart(h, "source-path="+file.SourcePath)
@@ -1231,6 +1241,12 @@ func ensureGoModuleSums(outputDir, modulePath, version string) error {
 		entries = []string{
 			"gopkg.in/yaml.v3 v3.0.1 h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=",
 			"gopkg.in/yaml.v3 v3.0.1/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=",
+			"gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405/go.mod h1:Co6ibVJAznAaIkqp8huTwlJQCZ016jof/cbN4VW5Yz0=",
+		}
+	case modulePath == "github.com/boombuler/barcode" && version == "v1.1.1":
+		entries = []string{
+			"github.com/boombuler/barcode v1.1.1 h1:L7a025eARYfC7mcb3RblJnqeyWsYBuOEMWP3CauuqkA=",
+			"github.com/boombuler/barcode v1.1.1/go.mod h1:paBWMcWSl3LHKBqUq+rly7CNSldXjb2rDl3JlRe0mD8=",
 		}
 	default:
 		return nil

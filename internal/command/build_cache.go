@@ -22,7 +22,7 @@ import (
 )
 
 // Bump this when compiler output or cache input discovery changes.
-const buildCacheSchema = 19
+const buildCacheSchema = 25
 
 var errBuildCacheUncacheable = errors.New("build inputs cannot be fingerprinted safely")
 
@@ -60,6 +60,11 @@ func buildInputKey(sources []string, options compileFlags, selections ...testSel
 	h := sha256.New()
 	writeHashPart(h, fmt.Sprintf("schema=%d", buildCacheSchema))
 	writeHashPart(h, "compiler="+gppVersion())
+	compilerIdentity, err := currentCompilerIdentity()
+	if err != nil {
+		return "", err
+	}
+	writeHashPart(h, "compiler-identity="+compilerIdentity)
 	writeHashPart(h, "module="+options.module)
 	writeHashPart(h, fmt.Sprintf("no-prelude=%t", options.noPrelude))
 	writeHashPart(h, fmt.Sprintf("no-stdlib=%t", options.noStdlib))
@@ -132,6 +137,19 @@ func buildInputKey(sources []string, options compileFlags, selections ...testSel
 		}
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func currentCompilerIdentity() (string, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("locate GPP executable: %w", err)
+	}
+	data, err := os.ReadFile(executable)
+	if err != nil {
+		return "", fmt.Errorf("read GPP executable: %w", err)
+	}
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:]), nil
 }
 
 func hashSourceEmbeds(h hash.Hash, source, parseCacheDir string) error {

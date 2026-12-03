@@ -162,7 +162,7 @@ func main() {
     try {
         cron.Start()
         app := App()
-        app.Listen(0)
+        app.Listen()
     } catch err {
         if errors.Is(err, cron.ErrInvalidSchedule) {
             fmt.Println("cron configuration is invalid")
@@ -185,7 +185,7 @@ import (
 func main() {
 	cron.Start()
 	app := App()
-	app.Listen(0)
+	app.Listen()
 	cron.Stop()
 }
 ```

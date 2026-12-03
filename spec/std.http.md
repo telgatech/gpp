@@ -173,7 +173,7 @@ Potential contents:
 - Context class
 - cookie-aware HTTP client with generic JSON helpers
 - HTTP method annotations
-- listener annotations
+- listener options on `Listen`
 - file-server annotations
 - WebSocket integration
 - optional auth-related metadata/hooks
@@ -183,7 +183,6 @@ Example:
 import "gpp/http"
 
 class App : http.Server @{
-    http.IP("0.0.0.0"),
     http.Files("/static/", "./public")
 } {
     func Home(ctx *http.Context) error @{http.GET("/")} {
@@ -197,7 +196,7 @@ class App : http.Server @{
 
 func main() {
     app := App()
-    app.Listen(0)
+    app.Listen()
 }
 
 Implementation should use ordinary:
@@ -216,9 +215,6 @@ The HTTP client has moved to the experimental [`gpp/exp/http` package](std.exp.h
 Potential declarations:
 
 annotation (
-    IP(addr string) on class
-    Unix(path string) on class
-
     Prefix(path string) on class
     Mountable on class
 
@@ -235,33 +231,47 @@ annotation (
 
     Files(path string, dir string, DirListing bool = false) on class
 
-    Auth on class, method
-    NoAuth on method
-    Role(name string) on class, method
+    Auth(roles ...string) on class, method
 )
 
-These annotations are library metadata. The `gpp/http` runtime reads the
-annotations to register routes; the compiler itself must not implement their
-HTTP behavior.
+The `gpp/http` runtime reads route and policy annotations. `Auth` requires a
+mounted `gpp/exp/http.Accounts` service and enforces authentication plus an
+optional role list; when listed, access is granted if any one role matches.
+See [`std.exp.http.accounts`](std.exp.http.accounts.md) for
+account storage, signup, sessions, and role policy.
 
 ## 9. `gpp/http.Server`
 
 Conceptual API:
 
 class Server {
+    BaseURL string
     PublicDir string
     DirListing bool
     PublicCacheControl string
-    func Listen(port int) error
+    func Listen(port int = 0, certFile string = "", keyFile string = "", ips []string = nil, unix string = "") error
     func Serve(listener net.Listener) error
+    func ServeTLS(listener net.Listener) error
     func Mount(mountable any, addresses ...string) error
     func Shutdown(ctx context.Context) error
 }
 
-`Listen(port)` binds the TCP listener to the supplied port. Passing `0` asks
-the operating system to choose an available port. The `IP` annotation can
-still select the local interface, while `Unix` selects a Unix-domain socket
-and requires `Listen(0)`.
+`BaseURL` is the canonical public HTTP or HTTPS URL for absolute links generated
+by the server and mounted services. It is required when an Accounts service is
+mounted and is exposed as `Context.BaseURL` during request handling.
+
+`Listen()` starts on a TCP listener using port `0` by default, so the operating
+system chooses an available port. With no `ips` argument, it listens on all
+available local addresses. Supplying `ips` binds the same port on each listed
+IP; if port is `0`, the first listener chooses a free port and the remaining
+listeners use that same port. Supplying `unix` binds a Unix-domain socket
+instead; it cannot be combined with `ips` or a nonzero port.
+
+Passing both `certFile` and `keyFile` to `Listen` enables HTTPS with TLS 1.2 or
+newer; passing only one is an error. HTTPS is not supported on a Unix-domain
+listener. `Serve(listener)` accepts a plain listener, while `ServeTLS(listener)`
+accepts a listener already wrapped with `crypto/tls` for custom TLS setup.
+Startup logs use the matching `http://` or `https://` scheme.
 
 When `Server.PublicDir` is non-empty, matching files are served from that
 directory at `/` before `Handle` or route dispatch. `http.Files(path, dir)`
@@ -281,6 +291,26 @@ conditional requests remain enabled. Compressible responses use gzip when
 requested by the client; range responses and already encoded content are not
 compressed. `PublicCacheControl` overrides the default cache policy for both
 `PublicDir` and `http.Files` mounts.
+
+`http.CacheControl(policy)` may annotate a route method or its class. A class
+annotation applies to all routes on that class; a method annotation overrides
+it. The policy is written before authorization or handler execution, so it
+also covers route-level error responses. This annotation controls application
+routes; `PublicCacheControl` controls only static-file mounts.
+
+`http.RateLimit(requests, window)` applies a token bucket keyed by the
+connected peer IP. A server class annotation enforces one shared budget across
+requests to that server; annotations on mountable classes and route methods
+add separate budgets. Configured budgets stack. Each bucket starts with
+`requests` tokens and refills at `requests/window`. Rejected requests receive
+429 and `Retry-After`. The in-process bucket cache is bounded and resets on
+process restart; separate server instances do not share it. The limiter uses
+`RemoteAddr` and does not trust `X-Forwarded-For`.
+
+For server-generated errors, the runtime uses a template named `error` when it
+exists in the configured `Template` set or current GPP template scope. If no
+such template exists, it uses the built-in error page. The server does not
+require a separate template-selection hook.
 
 `Mount` accepts an instance of a GPP class marked with the `Mountable`
 annotation and one or more mount addresses. Its methods use the same HTTP
@@ -302,35 +332,39 @@ same route table. The handler receives the ordinary `*Context` with its
 [WebSocket specification](./std.http.websocket.md) for protocol integration,
 message helpers, and connection lifecycle behavior.
 
-OpenAPI and OAuth route generation currently use annotations on the server
-class itself. Mounted class methods are routed normally but are not included
-in the server's generated OpenAPI document.
+OpenAPI and Swagger annotations may appear on the server class or on a
+mountable class. Each annotated class owns a separate document for its own
+routes; a mountable's generated endpoints and documented paths include its
+effective server prefix, mount address, and class prefix. OAuth configuration
+remains on the server class.
 
-`Listen(port)` should introspect:
+`Listen(...)` uses its arguments for listener binding and should introspect:
 
 this.Class.Annotations
 this.Class.Methods
 method.Annotations
 
-Because inherited methods execute with runtime class identity, `Server.Listen(port)` sees the actual subclass metadata.
+Because inherited methods execute with runtime class identity, `Server.Listen(...)` sees the actual subclass metadata.
 
 Example:
 
     ...
 }
 
-App().Listen(0)
+App().Listen()
 
-If Unix is not specified, Listen(port) must bind a TCP listener on the
-supplied port. A port value of 0 allows the operating system to assign an
-available ephemeral port. The bound address must be available through Server.HTTPServer.Addr
-before _beforeListen() runs. After the listener is ready, log its clickable
-`http://` URL for TCP listeners, including the actual assigned port; Unix-domain
-listeners should log their socket path without an HTTP scheme. If a TCP listener
-is bound to all interfaces, log `localhost` as the clickable host instead of an
-unspecified address such as `[::]` or `0.0.0.0`.
+With no `ips` or `unix` argument, `Listen` binds TCP on all available local
+addresses. A port of `0` lets the operating system select a free port. When
+`ips` contains several addresses, all listeners use the same port; if the port
+is `0`, the first listener chooses it and the rest bind to that port. `unix`
+selects a Unix-domain socket and cannot be combined with `ips` or a nonzero
+port. The first bound address is available through `Server.HTTPServer.Addr`
+before `_beforeListen()` runs. Startup logs list all listener addresses, using
+`http://` or `https://` for TCP and `unix://` for Unix sockets. For wildcard
+TCP listeners, log `localhost` as the clickable host instead of an unspecified
+address such as `[::]`.
 
-`Server.Listen(port)` must discover App routes/configuration.
+`Server.Listen(...)` must discover App routes/configuration.
 
 Every request passes through the server's `Handle(*Context) error` method before
 route dispatch. The default implementation returns `nil`. If `Handle` writes a
@@ -364,6 +398,8 @@ class Context {
     Response http.ResponseWriter
     Request *http.Request
     Conn *websocket.Conn
+    Account *Account
+    Session *Session
 
     func Param(name string) string
     func Query(name string) string
@@ -373,11 +409,28 @@ class Context {
     func BindForm(target any) error
 
     func Text(value string) error
+    func Write(status int, body []byte, contentType string) error
     func JSON(value any) error
     func HTML(status int = 200, data any = nil, key string = "") error
     func Respond(status int, data any) error
+    func Flash(kind string, value string) error
     func Redirect(url string, status int)
 }
+
+`Flash` sets a short-lived, one-time `gpp_flash_<kind>` cookie for a template's
+client-side toast. Call it before redirecting. The `kind` selects a template's
+toast style, such as `success` or `error`. Kinds are limited to ASCII letters,
+numbers, hyphens, and underscores; values are plain text and are limited to fit
+in a cookie. Flash cookies are readable by browser JavaScript,
+expire after two minutes, and use `SameSite=Lax`. Templates should render the
+message with `textContent`, not as HTML. The browser can read or modify flash
+cookies, so keep their contents non-sensitive and treat them as display-only.
+The HTTP example includes a copyable toast template and script.
+
+`Write(status, body, contentType)` sends raw response bytes with the supplied
+status and content type. Use it for binary downloads or other custom media
+types. It tracks the response as written so the server does not send a second
+response after the handler returns.
 
 `Respond` negotiates between JSON and HTML using the request's `Accept` header.
 `text/html` selects HTML and renders the template keyed by the request path.
@@ -385,6 +438,10 @@ JSON is the default when `Accept` is absent or when JSON and HTML have equal
 quality. A request that accepts neither supported representation receives
 `406 Not Acceptable`. `Respond` adds `Vary: Accept`; callers that require one
 specific representation should use `JSON` or `HTML` directly.
+
+`Account` and `Session` are populated by the experimental Accounts service on
+authenticated routes. `Session` exposes safe timestamps, not the session cookie
+token.
 
 Do not hide native request/response objects.
 
@@ -786,7 +843,7 @@ class App : http.Server @{
 
 func main() {
     app := App()
-    app.Listen(0)
+    app.Listen()
 }
 
 Underneath:

@@ -54,7 +54,7 @@ for source in examples/*.gpp; do
     example="$(basename "$source" .gpp)"
     case "$example" in
         foo.bar) continue ;;
-        http|oauth|sse|todo-app)
+        accounts|http|oauth|sse|todo-app)
             # These examples start listeners; compile and link them here.
             build_example "$example" "$source"
             ;;
@@ -91,6 +91,20 @@ echo "Running cache tests..."
 "$gpp" test tests/cache.gpp >"$temp_root/cache-tests.log" 2>&1 || {
 	cat "$temp_root/cache-tests.log"
 	echo "Cache tests failed" >&2
+	exit 1
+}
+
+echo "Running Accounts tests..."
+"$gpp" test tests/accounts.gpp >"$temp_root/accounts-tests.log" 2>&1 || {
+	cat "$temp_root/accounts-tests.log"
+	echo "Accounts tests failed" >&2
+	exit 1
+}
+
+echo "Running HTTP flash tests..."
+"$gpp" test tests/http_flash.gpp >"$temp_root/http-flash-tests.log" 2>&1 || {
+	cat "$temp_root/http-flash-tests.log"
+	echo "HTTP flash tests failed" >&2
 	exit 1
 }
 

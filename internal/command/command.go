@@ -562,9 +562,18 @@ func compileSources(sources []string, options compileFlags, clean bool, includeT
 
 	var warnings []unusedLocalWarning
 	if !state.Hit {
+		compilerIdentity := ""
+		if clean {
+			identity, err := currentCompilerIdentity()
+			if err != nil {
+				return state, err
+			}
+			compilerIdentity = identity
+		}
 		if err := compiler.CompileFilesWithOptions(sources, options.output, compiler.CompileOptions{
 			ModulePath:        options.module,
 			ProjectRoot:       sourceProjectRoot(sources),
+			CompilerIdentity:  compilerIdentity,
 			Development:       options.development,
 			NoPrelude:         options.noPrelude,
 			NoStdlib:          options.noStdlib,

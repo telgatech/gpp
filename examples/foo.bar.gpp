@@ -3,9 +3,9 @@ package foo.bar
 import "fmt"
 
 class Customer {
-    Name string
+	Name string
 }
 
-func Greet(){
-    fmt.Println("foo.bar.Greet")
+func Greet() {
+	fmt.Println("foo.bar.Greet")
 }

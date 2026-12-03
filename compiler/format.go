@@ -27,6 +27,13 @@ func formatSourceWithFile(file *File, source string) string {
 		return formatted
 	}
 	source = sortImportGroups(source)
+	// Sorting imports can change byte offsets while preserving line numbers.
+	// Refresh parser spans before using them to preserve opaque template bodies.
+	if file != nil {
+		if reparsed, err := ParseFile("format.gpp", source); err == nil {
+			file = reparsed
+		}
+	}
 	lines := strings.Split(source, "\n")
 	dropBlankLines := make([]bool, len(lines))
 	indent := 0
@@ -78,8 +85,20 @@ func formatSourceWithFile(file *File, source string) string {
 		// whitespace. Preserve those lines byte-for-byte while still advancing
 		// the scanner state so subsequent GPP code is indented correctly.
 		if state.mode == '`' || state.mode == '/' {
+			if state.mode == '`' {
+				if closingTick := strings.IndexByte(line, '`'); closingTick >= 0 && strings.TrimSpace(line[closingTick+1:]) != "" && strings.TrimSpace(line[:closingTick]) == "" {
+					// The closing delimiter and its trailing Go syntax sit at a
+					// code boundary. Align that line with the surrounding block;
+					// keep all actual template body lines untouched.
+					line = strings.Repeat("\t", indent) + strings.TrimLeft(line, " \t")
+				}
+			}
 			lines[index] = line
-			formatBraceDelta(line, &state)
+			delta := formatBraceDelta(line, &state)
+			indent += delta
+			if indent < 0 {
+				indent = 0
+			}
 			previousLineOpenedBlock = false
 			continue
 		}
@@ -112,7 +131,7 @@ func formatSourceWithFile(file *File, source string) string {
 		if isCaseClauseLine(content) && lineIndent > 0 {
 			lineIndent--
 		}
-		lines[index] = strings.Repeat("    ", lineIndent) + content
+		lines[index] = strings.Repeat("\t", lineIndent) + content
 		ternaryContinuation = formatTernaryContinuation(content, ternaryContinuation)
 		delta := formatBraceDelta(content, &state)
 		if startsWithBraceClose {
@@ -634,7 +653,8 @@ func isVarNameList(names string) bool {
 func canonicalizeInlineBlockSpacing(line string) string {
 	var output strings.Builder
 	output.Grow(len(line) + 8)
-	var blockStack []bool
+	// 0 = literal/composite brace, 1 = block brace, 2 = annotation brace.
+	var blockStack []byte
 	for index := 0; index < len(line); {
 		character := line[index]
 		if character == '"' || character == '\'' || character == '`' {
@@ -660,7 +680,9 @@ func canonicalizeInlineBlockSpacing(line string) string {
 			break
 		}
 		if character == '{' {
-			isBlock := isBlockBracePrefix(line[:index])
+			prefix := strings.TrimSpace(line[:index])
+			isAnnotation := strings.HasSuffix(prefix, "@")
+			isBlock := !isAnnotation && isBlockBracePrefix(line[:index])
 			if isBlock && output.Len() > 0 {
 				current := output.String()
 				last := current[len(current)-1]
@@ -669,25 +691,35 @@ func canonicalizeInlineBlockSpacing(line string) string {
 				}
 			}
 			output.WriteByte(character)
-			blockStack = append(blockStack, isBlock)
-			index++
+			braceKind := byte(0)
 			if isBlock {
+				braceKind = 1
+			} else if isAnnotation {
+				braceKind = 2
+			}
+			blockStack = append(blockStack, braceKind)
+			index++
+			if isBlock || isAnnotation {
 				for index < len(line) && (line[index] == ' ' || line[index] == '\t') {
 					index++
 				}
-				if index < len(line) && line[index] != '}' {
+				if isBlock && index < len(line) && line[index] != '}' {
 					output.WriteByte(' ')
 				}
 			}
 			continue
 		}
 		if character == '}' {
-			isBlock := false
+			braceKind := byte(0)
 			if len(blockStack) > 0 {
-				isBlock = blockStack[len(blockStack)-1]
+				braceKind = blockStack[len(blockStack)-1]
 				blockStack = blockStack[:len(blockStack)-1]
 			}
-			if isBlock {
+			if braceKind == 2 {
+				current := strings.TrimRight(output.String(), " \t")
+				output.Reset()
+				output.WriteString(current)
+			} else if braceKind == 1 {
 				current := output.String()
 				if len(current) > 0 && current[len(current)-1] != ' ' && current[len(current)-1] != '\t' && current[len(current)-1] != '{' {
 					output.WriteByte(' ')
@@ -956,8 +988,7 @@ func formatGoCompatibleFunctionHeader(line string) (string, bool) {
 	if !strings.HasSuffix(declaration, "}") {
 		return "", false
 	}
-	declaration = strings.TrimSuffix(declaration, "}")
-	declaration = strings.TrimRight(declaration, " \t")
+	declaration = strings.TrimSpace(strings.TrimSuffix(declaration, "}"))
 	if static {
 		declaration = "static " + declaration
 	}

@@ -105,15 +105,15 @@ cleanup()
 	})
 	want := `package main
 func main() {
-    try {
-        work()
-    } catch ValidationError, PermissionError e {
-        handle(e)
-    } catch e {
-        handle(e)
-    } finally {
-        cleanup()
-    }
+	try {
+		work()
+	} catch ValidationError, PermissionError e {
+		handle(e)
+	} catch e {
+		handle(e)
+	} finally {
+		cleanup()
+	}
 }
 `
 	if code != 0 || output != want {

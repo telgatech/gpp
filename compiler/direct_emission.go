@@ -72,7 +72,7 @@ func directMethodSource(class *ClassDecl, method Method, context constructorCont
 }
 
 func directStaticMethodSource(class *ClassDecl, method Method, context constructorContext) (string, bool, error) {
-	if class == nil || method.BodyAST == nil || !directSignatureSafe(method) {
+	if class == nil || method.BodyAST == nil || method.SpecializedStaticSelf || !directSignatureSafe(method) {
 		return "", false, nil
 	}
 	methodContext := context

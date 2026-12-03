@@ -176,6 +176,13 @@ func Execute(writer io.Writer, key string, args ...any) error {
 	return ExecuteIn("", writer, key, args...)
 }
 
+func HasIn(scope string, name string) bool {
+	templateRegistry.RLock()
+	defer templateRegistry.RUnlock()
+	_, exists := templateRegistry.byName[templateRegistryKey(scope, name)]
+	return exists
+}
+
 func ExecuteIn(scope string, writer io.Writer, key string, args ...any) error {
 	templateRegistry.RLock()
 	if strings.Contains(key, "/") {

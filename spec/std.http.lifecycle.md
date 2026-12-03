@@ -9,7 +9,7 @@ Define lifecycle behavior for `gpp/http.Server` covering both:
 
 The design should preserve these principles:
 
-* `Listen(port)` remains the main blocking server entry point; port `0` asks the OS for an available port.
+* `Listen(...)` remains the main blocking server entry point; port `0` asks the OS for an available port.
 * graceful shutdown on `SIGINT` / `SIGTERM` works by default.
 * shutdown infrastructure is separate from application startup hooks.
 * overriding `_beforeListen()` must not disable default signal handling.
@@ -54,11 +54,15 @@ class Server {
         return nil
     }
 
-    func Listen(port int) error {
+    func Listen(port int = 0, certFile string = "", keyFile string = "", ips []string = nil, unix string = "") error {
         ...
     }
 
     func Serve(listener net.Listener) error {
+        ...
+    }
+
+    func ServeTLS(listener net.Listener) error {
         ...
     }
 
@@ -192,10 +196,10 @@ _beforeListen
 
 # Listen Lifecycle
 
-Recommended `Listen(port)` sequence:
+Recommended `Listen(...)` sequence:
 
 ```text
-inspect server annotations
+inspect route and server-feature annotations
 ↓
 discover routes
 ↓
@@ -220,7 +224,8 @@ shutdown / serve termination
 return
 ```
 
-`Listen(port)` remains blocking.
+`Listen(...)` remains blocking. Listener binding options are passed directly to
+`Listen`; with no arguments it binds TCP on an operating-system-selected port.
 
 Calling `Shutdown()` concurrently should cause the blocking serve operation to return.
 
@@ -806,7 +811,7 @@ Typical application:
 
 ```go
 func main() {
-    if err := App().Listen(0); err != nil {
+    if err := App().Listen(); err != nil {
         panic(err)
     }
 }
@@ -817,7 +822,7 @@ No signal-handling boilerplate should be required.
 Default behavior:
 
 ```text
-App().Listen(0)
+App().Listen()
 ↓
 startup
 ↓
@@ -982,7 +987,7 @@ App._afterRequest
 
 through normal runtime dispatch.
 
-Likewise inherited `Listen(port)` must dispatch to overridden server lifecycle methods.
+Likewise inherited `Listen(...)` must dispatch to overridden server lifecycle methods.
 
 ---
 
@@ -1060,9 +1065,7 @@ import (
     "time"
 )
 
-class App : http.Server @{
-    http.IP("0.0.0.0"),
-} {
+class App : http.Server {
     func _beforeListen() error {
         fmt.Println("starting application")
         return nil
@@ -1109,7 +1112,7 @@ class App : http.Server @{
 }
 
 func main() {
-    if err := App().Listen(0); err != nil {
+    if err := App().Listen(); err != nil {
         panic(err)
     }
 }
@@ -1318,7 +1321,7 @@ Verify shutdown hooks run only once.
 
 ## Blocking Listen
 
-Verify `Listen(port)` blocks while serving and returns after shutdown completes.
+Verify `Listen(...)` blocks while serving and returns after shutdown completes.
 
 ---
 
@@ -1361,7 +1364,7 @@ Go interop
 The intended model is:
 
 ```text
-                    Server.Listen(0)
+                    Server.Listen()
                            |
             +--------------+--------------+
             |                             |

@@ -116,7 +116,7 @@ tpl.Listing(&output, "Bicycles")
 Use the `tpl.Path` annotation when a GPP-declared template should be selected
 by the incoming URL path. The annotation records a route-shaped pattern on the
 template; it does not register an HTTP handler by itself. For traditional Go
-`html/template` sets passed through `http.Server.Templates`, define named Go
+`html/template` sets passed through `http.Server.Template`, define named Go
 templates with route-shaped names instead; see the [HTTP guide](/guide/standard-library/http#templates-and-error-pages). For example, this GPP template is associated with any `/posts/{id}` request:
 
 ```go
@@ -125,7 +125,7 @@ template PostPage(post Post) @{tpl.Path("/posts/{id}")} {
 }
 ```
 
-When `http.Server.Templates` is nil, `ctx.HTML(200, post)` uses the current
+When `http.Server.Template` is nil, `ctx.HTML(200, post)` uses the current
 request path to find the matching `tpl.Path` annotation, supplies the matched
 path parameters, and writes the rendered template as an HTML response. If no
 template matches, it returns an error to the handler. The handler does not need

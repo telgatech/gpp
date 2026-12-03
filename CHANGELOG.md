@@ -1,5 +1,81 @@
 # Changelog
 
+## 2026-12-03
+
+- Updated `gpp fmt` to use `gofmt`-style tab indentation for GPP source.
+- Updated static factory examples to use `self(...)` so inherited factories construct the calling class.
+- `gpp/exp/http.Accounts` notifications now use the overridable `_notify(email, action, data)` method.
+- Kept the styled sign-in OTP form open after an invalid code and showed an inline error while the challenge remains active.
+- Made build and run cache invalidation track the GPP compiler build, so `gpp clean` is not needed after compiler changes.
+- Added `gpp/csv` for streaming CSV rows into GPP classes and anonymous structs, including class initializers.
+- Added a use-case Cookbook linked from the documentation hero, with runnable examples and guides for app patterns and language features.
+
+## 2026-12-01
+
+- Added `http.Title` route metadata and automatic profile links for titled, described GET routes on `exp/http.Accounts` subclasses.
+- Moved the optional canonical public `BaseURL` for absolute links to `http.Server`; mounted Accounts services fall back to the request origin, including dynamically assigned ports.
+- Added one-time `http.Context.Flash` cookies for template-rendered toast messages and used them for Accounts password-change confirmation.
+- Added a built-in authenticated Accounts profile at the mount root, overridable with a matching server template.
+- Replaced the Accounts sessions JSON dump in browser navigation with a session list, individual sign-out actions, and sign-out-all.
+- Applied Pico CSS to the built-in Accounts pages and Accounts example for a shared site style.
+- Changed Accounts `jwtKey` and `otpKey` constructor arguments to strings for direct environment-variable configuration.
+- Added cancel actions to account deletion, password, and email-change forms.
+- Applied the profile page's responsive card styling to all built-in Accounts pages.
+- Defaulted Accounts sign-in and sign-out redirects to the service's mount root.
+- Defaulted signup redirects to the built-in verification page with an email-specific confirmation and resend action.
+- Use typed toasts for built-in Accounts notices and password validation; remove signup type labels and redundant Home links.
+- Made Accounts email-address changes opt-in with `allowEmailChange`.
+- Renamed the pre-parsed HTML template set on `http.Server` from `Templates` to `Template`.
+- Trimmed built-in Accounts navigation to actions relevant to the current auth flow.
+- Replaced the plain-text account deletion response with a confirmation page.
+- Show a toast when a signup email is already registered and clarify the email-change confirmation message.
+- Redirected unverified Accounts sign-ins to the verification page with a resend form and post-submit confirmation.
+- Made Accounts request preparation idempotent to keep signup CSRF tokens consistent.
+- Restored Accounts CSRF and same-origin checks for cookie-backed requests.
+- Verification links now show the verification result immediately.
+- Sign-up forms use the allowlisted account type selected by `?type=` without a dropdown.
+- Simplified optional Accounts JWT setup to a signing key; Accounts supplies token metadata and lifetimes.
+- Made `/2fa` a two-factor control center with direct email enable/disable actions, a dedicated authenticator setup page, and a scannable TOTP QR with a manual-key fallback.
+- Added a Recovery codes row with one-time downloads during enrollment and password-confirmed regeneration that invalidates the old set.
+- Expanded the Accounts example with a sign-in-aware landing page using the built-in profile view.
+- Added per-route-group OpenAPI and Swagger annotations, including on mounted routers.
+- Fixed the HTTP example's root handler so it doesn't intercept mounted API requests.
+- Added server-wide and per-route response cache policies with `http.CacheControl`; experimental Accounts routes default to `no-store`.
+- Replaced the HTTP error-template hook with automatic lookup of a conventional `error` template and a built-in fallback.
+- Added password-reset completion notifications and database-backed per-email throttling for password recovery.
+- Added server-class, mountable-class, and route-level HTTP token-bucket limits with `http.RateLimit`.
+- Moved HTTP listener configuration to optional `Listen` arguments for ports, multiple IPs, Unix sockets, and HTTPS certificates; port `0` remains the default.
+- Added a `ServeTLS` path for caller-configured TLS listeners.
+
+## 2026-11-30
+
+- Added owner-scoped session listing and revocation, plus explicitly authorized recovery for lost two-factor credentials in experimental `gpp/exp/http.Accounts`.
+- Added verified email changes with one-time confirmation links and notifications to both addresses in experimental `gpp/exp/http.Accounts`.
+- Added authenticated password changes to experimental `gpp/exp/http.Accounts`, with current-password confirmation and session revocation.
+- Allowed `http.Auth` to accept multiple roles, granting access when any listed role is authorized.
+- Exposed persisted Accounts roles on `http.Account` with `Roles` and `HasRole`.
+- Added constructor-aware `self(...)` calls to static class factories.
+- Added provider-specific `Resend`, `Mailjet`, and `SMTP` constructors returning the email-specific `Notifier` interface in experimental `gpp/exp/notify/email`.
+- Added Postmark, Brevo, and SendGrid delivery providers to experimental `gpp/exp/notify/email`.
+- Added `http.Context.Session` metadata for authenticated sessions in experimental `gpp/exp/http.Accounts`.
+- Required an email notifier for experimental `gpp/exp/http.Accounts` so account verification and recovery messages can be delivered.
+- Added optional email OTP and authenticator-app TOTP sign-in, recovery codes, and an app-wide two-factor enrollment requirement to experimental `gpp/exp/http.Accounts`.
+- Added configurable Accounts session cookie attributes and optional HS256 JWT bearer access with rotating, revocable refresh tokens.
+
+## 2026-11-29
+
+- Added experimental `gpp/exp/notify/email` with a channel-specific notifier for SMTP, Mailjet, Resend, Postmark, Brevo, and SendGrid.
+- Added named mail templates loaded from a file and used by `gpp/exp/http.Accounts` when a notifier is injected.
+- Moved Accounts to `gpp/exp/http` and added automatic account emails through an injected notifier.
+
+## 2026-11-28
+
+- Added experimental `gpp/exp/http.Accounts` for mounted signup, sign-in, verification, password recovery, sessions, and role-protected routes, with a SQLite and queued-email example.
+
+## 2026-11-26
+
+- Added a Markdown blog example card to the docs landing page.
+
 ## 2026-11-25
 
 - Fixed function and extension-method calls inside string interpolation, including required prelude helpers and generated `fmt` imports.

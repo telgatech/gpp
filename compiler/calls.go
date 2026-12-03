@@ -40,17 +40,20 @@ func (parameter parameterInfo) defaultText() string {
 }
 
 type callableSignature struct {
-	Name       string
-	GoName     string
-	Qualifier  string
-	ImportPath string
-	Parameters []parameterInfo
-	TypeParams []TypeParameterNode
-	ResultAST  TypeNode
-	StaticSelf bool
-	SourceFile string
-	SourceLine int
-	SourceSpan Span
+	Name                  string
+	GoName                string
+	Qualifier             string
+	ImportPath            string
+	Parameters            []parameterInfo
+	TypeParams            []TypeParameterNode
+	ResultAST             TypeNode
+	StaticSelf            bool
+	StaticSelfConstructor bool
+	StaticMethod          *Method
+	StaticClass           *ClassDecl
+	SourceFile            string
+	SourceLine            int
+	SourceSpan            Span
 }
 
 func (signature callableSignature) resultText() string {
@@ -359,13 +362,17 @@ func staticMethodSignaturesForClass(class *ClassDecl, classes map[string]*ClassD
 		if err != nil {
 			continue
 		}
+		methodCopy := method
 		result[method.Name] = append(result[method.Name], callableSignature{
-			Name:       method.Name,
-			GoName:     staticMethodGoName(class, method),
-			Parameters: parameters,
-			TypeParams: append([]TypeParameterNode(nil), method.TypeParamsAST...),
-			ResultAST:  methodResultTypeNode(method),
-			StaticSelf: method.ContextualSelf,
+			Name:                  method.Name,
+			GoName:                staticMethodGoName(class, method),
+			Parameters:            parameters,
+			TypeParams:            append([]TypeParameterNode(nil), method.TypeParamsAST...),
+			ResultAST:             methodResultTypeNode(method),
+			StaticSelf:            method.ContextualSelf,
+			StaticSelfConstructor: method.ContextualSelf && methodHasSelfConstructor(method),
+			StaticMethod:          &methodCopy,
+			StaticClass:           class,
 		})
 	}
 	for _, parentName := range classParentNames(class) {
@@ -1271,13 +1278,10 @@ func lowerCallableCallNode(call *CallExpr, context constructorContext) (ExprNode
 		}
 		callee := call.Callee
 		if staticCall && signature.GoName != "" {
-			callee = staticCallCalleeForSignature(call.Callee, signature, context)
-			if signature.StaticSelf {
-				var err error
-				callee, err = bindStaticSelfCall(callee, call.Callee)
-				if err != nil {
-					return nil, true, err
-				}
+			var err error
+			callee, err = lowerStaticMethodCallee(call.Callee, signature, context)
+			if err != nil {
+				return nil, true, err
 			}
 		}
 		return &CallExpr{Callee: callee, Arguments: arguments, SpanValue: call.SpanValue}, true, nil
@@ -1286,13 +1290,9 @@ func lowerCallableCallNode(call *CallExpr, context constructorContext) (ExprNode
 		if !staticCall || signature.GoName == "" {
 			return call, false, nil
 		}
-		callee := staticCallCalleeForSignature(call.Callee, signature, context)
-		if signature.StaticSelf {
-			var err error
-			callee, err = bindStaticSelfCall(callee, call.Callee)
-			if err != nil {
-				return nil, false, err
-			}
+		callee, err := lowerStaticMethodCallee(call.Callee, signature, context)
+		if err != nil {
+			return nil, false, err
 		}
 		return &CallExpr{
 			Callee:    callee,
@@ -1361,13 +1361,10 @@ func lowerCallableCallNode(call *CallExpr, context constructorContext) (ExprNode
 	}
 	callee := call.Callee
 	if staticCall && signature.GoName != "" {
-		callee = staticCallCalleeForSignature(call.Callee, signature, context)
-		if signature.StaticSelf {
-			var err error
-			callee, err = bindStaticSelfCall(callee, call.Callee)
-			if err != nil {
-				return nil, true, err
-			}
+		var err error
+		callee, err = lowerStaticMethodCallee(call.Callee, signature, context)
+		if err != nil {
+			return nil, true, err
 		}
 	}
 	return &CallExpr{Callee: callee, Arguments: arguments, SpanValue: call.SpanValue}, true, nil
@@ -1387,6 +1384,51 @@ func bindStaticSelfCall(loweredCallee ExprNode, originalCallee ExprNode) (ExprNo
 		Index:     &TypeExpr{Type: parseTypeText(typeSource)},
 		SpanValue: selector.Span(),
 	}, nil
+}
+
+func lowerStaticMethodCallee(original ExprNode, signature callableSignature, context constructorContext) (ExprNode, error) {
+	callee := staticCallCalleeForSignature(original, signature, context)
+	if !signature.StaticSelf {
+		return callee, nil
+	}
+	if !signature.StaticSelfConstructor {
+		return bindStaticSelfCall(callee, original)
+	}
+	selector, ok := original.(*SelectorExpr)
+	if !ok {
+		return nil, fmt.Errorf("static self construction requires a named class receiver")
+	}
+	concreteType, ok := directSelectorPath(selector.Receiver)
+	if !ok || concreteType == "" {
+		return nil, fmt.Errorf("static self construction requires a named class receiver")
+	}
+	target, ok := context.Targets[concreteType]
+	if !ok || target.Class == nil {
+		return nil, fmt.Errorf("cannot resolve class %s for static self construction", concreteType)
+	}
+	class := signature.StaticClass
+	method := signature.StaticMethod
+	if class == nil || method == nil || class.Owner == nil || class.Owner.Package != context.Package {
+		return nil, fmt.Errorf("static self construction is currently supported for classes in the same package")
+	}
+	if target.Class.Owner == nil || target.Class.Owner.Package != context.Package {
+		return nil, fmt.Errorf("static self construction is currently supported for classes in the same package")
+	}
+	specialized, err := specializeStaticSelfMethod(class, *method, concreteType)
+	if err != nil {
+		return nil, err
+	}
+	name := staticMethodGoName(class, specialized)
+	if context.StaticSelfSpecializations == nil {
+		return nil, fmt.Errorf("static self construction cannot register its specialization")
+	}
+	if *context.StaticSelfSpecializations == nil {
+		*context.StaticSelfSpecializations = map[string]staticSelfSpecialization{}
+	}
+	if _, exists := (*context.StaticSelfSpecializations)[name]; !exists {
+		(*context.StaticSelfSpecializations)[name] = staticSelfSpecialization{Class: class, Method: specialized}
+	}
+	return &NameExpr{Name: name, SpanValue: original.Span()}, nil
 }
 
 func staticCallCallee(original ExprNode, goName string) ExprNode {
@@ -2166,6 +2208,10 @@ func resolveStaticMethodCall(
 		signature callableSignature
 		args      []string
 	}
+	var nameMatches []struct {
+		signature callableSignature
+		args      []string
+	}
 	for _, signature := range signatures {
 		variadicIndex := variadicParameterIndex(signature)
 		if len(args) < requiredParameterCount(signature) ||
@@ -2183,6 +2229,10 @@ func resolveStaticMethodCall(
 		if len(signatures) == 1 {
 			return signature.GoName, resolved, nil
 		}
+		nameMatches = append(nameMatches, struct {
+			signature callableSignature
+			args      []string
+		}{signature: signature, args: resolved})
 		match := true
 		for index, argument := range resolved {
 			if index >= len(signature.Parameters) {
@@ -2194,11 +2244,11 @@ func resolveStaticMethodCall(
 				match = false
 				break
 			}
-			actual := staticExpressionTypeNode(expression, context, nil)
+			actual := staticExpressionTypeNode(expression, context, context.CurrentParameterTypes)
 			expected := signature.Parameters[index].typeText()
 			if actual != "" && actual != expected &&
 				!isAssignableStaticType(actual, expected, context) &&
-				!isUnknownStaticArgumentNode(expression) {
+				!isUnknownStaticArgumentNode(expression, context) {
 				match = false
 				break
 			}
@@ -2209,6 +2259,13 @@ func resolveStaticMethodCall(
 				args      []string
 			}{signature: signature, args: resolved})
 		}
+	}
+	// Named arguments can uniquely identify an overload even when static type
+	// inference cannot prove an interface assignment (for example, a class that
+	// implements an imported Go interface). Use types to disambiguate only when
+	// more than one overload accepts the same argument names and arity.
+	if len(nameMatches) == 1 {
+		return nameMatches[0].signature.GoName, nameMatches[0].args, nil
 	}
 	if len(matches) == 1 {
 		return matches[0].signature.GoName, matches[0].args, nil
@@ -2439,7 +2496,7 @@ func staticCallResultTypeNode(call *CallExpr, context constructorContext, valueT
 			return substituteLambdaType(result, bindings)
 		}
 	}
-	switch callee := call.Callee.(type) {
+	switch callee := callCalleeWithoutTypeArguments(call.Callee).(type) {
 	case *NameExpr:
 		if target, ok := context.Targets[callee.Name]; ok && target.Class != nil {
 			return target.Class.Name
@@ -2577,9 +2634,15 @@ func nativeSelectorFieldTypeNode(selector *SelectorExpr, context constructorCont
 	return ""
 }
 
-func isUnknownStaticArgumentNode(expression ExprNode) bool {
-	_, ok := expression.(*NameExpr)
-	return ok
+func isUnknownStaticArgumentNode(expression ExprNode, context constructorContext) bool {
+	name, ok := expression.(*NameExpr)
+	if !ok {
+		return false
+	}
+	if context.CurrentParameterTypes[name.Name] != "" {
+		return false
+	}
+	return context.GlobalValueTypes[name.Name] == ""
 }
 
 func copyIgnoredSource(src string, start int, out *strings.Builder) (int, bool, error) {

@@ -148,14 +148,14 @@ const sections = [
   {
     title: 'Standard library',
     slugs: [
-      'cache-gpp', 'containers-gpp', 'cron-gpp', 'embed-gpp', 'html-template-gpp',
+      'cache-gpp', 'containers-gpp', 'cron-gpp', 'csv-gpp', 'embed-gpp', 'html-template-gpp',
       'http-gpp', 'oauth-gpp', 'orm-gpp', 'prelude-gpp', 'queue-gpp', 'serialization-gpp',
       'sql-gpp', 'sse-gpp', 'tpl-gpp', 'workflow-gpp',
     ],
   },
   {
     title: 'Applications and testing',
-    slugs: ['todo-app-gpp', 'testing-gpp'],
+    slugs: ['accounts-gpp', 'todo-app-gpp', 'testing-gpp'],
   },
 ]
 const entriesBySlug = new Map(entries.map((entry) => [entry.slug, entry]))

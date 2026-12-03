@@ -1,14 +1,16 @@
 # OpenAPI, Swagger, and OAuth
 
 GPP can generate API documentation from the routes that serve requests and
-host Swagger UI for interactive exploration. OAuth and OIDC providers can be
-configured on the same server, reducing drift between a running API and its
-published description.
+host Swagger UI for interactive exploration. Put the documentation annotations
+on the server class or mountable route class that owns those routes. OAuth and
+OIDC providers can be configured on the server, reducing drift between a
+running API and its published description.
 
 ## Compare separate API docs with route-driven docs
 
 Without generated docs, route behavior and API schemas need parallel updates.
-GPP can enable OpenAPI and Swagger on the server class:
+For routes declared directly on a server class, enable OpenAPI and Swagger
+there:
 
 ::: code-group
 ```go [GPP]
@@ -36,6 +38,11 @@ class App : http.Server @{http.OpenAPI, http.Swagger} {
     }
 }
 ```
+
+For a reusable API group, put the same annotations on its `http.Mountable`
+class. When mounted at `/api`, its default docs are served at
+`/api/openapi.json` and `/api/swagger`, and its OpenAPI document describes
+that route group.
 
 OAuth can be enabled with provider configuration on the same server. The HTTP
 integration supports provider setup and callback handling. Built-in providers

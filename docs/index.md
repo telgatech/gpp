@@ -2,30 +2,75 @@
 layout: home
 
 hero:
-  text: Write less. Do more.
-  tagline: "Build on Go with classes, generics, exceptions, and more!"
+  text: Go. Evolved.
+  tagline: "Write less. Do more. Ship faster!"
   actions:
     - theme: brand
-      text: Explore the features
-      link: /features/classes
+      text: Explore features
+      link: /#gopher-learns-new-tricks
     - theme: alt
       text: Build your first project
       link: /guide/getting-started
 ---
 
 <script setup>
+import { onMounted, onUnmounted, ref } from 'vue'
 import FeatureCatalog from './.vitepress/theme/FeatureCatalog.vue'
+
+const latestChanges = [
+  {
+    date: '2026-12-03',
+    title: 'Built-in account management',
+    description: 'Add account management to your app with signup, sign-in, email verification, password recovery, sessions, and two-factor authentication by email code or authenticator app.',
+    link: '/guide/standard-library/exp-http#accounts',
+  },
+  {
+    date: '2026-11-05',
+    title: 'Typed database queries',
+    description: 'Use gpp/sql for typed scalar and struct queries, and gpp/orm for model-based persistence.',
+    link: '/features/sql',
+  },
+]
+const activeLatestChange = ref(0)
+const pointerInsideLatestChange = ref(false)
+let latestChangeTimer
+
+onMounted(() => {
+  latestChangeTimer = window.setInterval(() => {
+    if (!pointerInsideLatestChange.value) {
+      activeLatestChange.value = (activeLatestChange.value + 1) % latestChanges.length
+    }
+  }, 6000)
+})
+
+onUnmounted(() => window.clearInterval(latestChangeTimer))
 </script>
 
-<footer class="catalog-footer latest-change-card">
-<div class="catalog-footer-copy">
-<p class="catalog-footer-eyebrow"><span class="latest-change-ribbon">What's new</span> 2026-11-05</p>
-<h2>Typed database queries</h2>
-<p>Use <code>gpp/sql</code> for typed scalar and struct queries; use <code>gpp/orm</code> for model-mapped queries and persistence.</p>
+<footer
+class="catalog-footer latest-change-card"
+aria-roledescription="carousel"
+aria-label="Recent updates"
+@mouseenter="pointerInsideLatestChange = true"
+@mouseleave="pointerInsideLatestChange = false"
+>
+<div class="catalog-footer-copy" role="group" aria-roledescription="slide" :aria-label="`Update ${activeLatestChange + 1} of ${latestChanges.length}`" aria-live="off">
+<p class="catalog-footer-eyebrow"><span class="latest-change-ribbon">What's new</span> {{ latestChanges[activeLatestChange].date }}</p>
+<h2>{{ latestChanges[activeLatestChange].title }}</h2>
+<p>{{ latestChanges[activeLatestChange].description }}</p>
 </div>
 <div class="latest-change-actions">
-<a href="/features/sql">Explore typed queries <span aria-hidden="true">→</span></a>
+<a :href="latestChanges[activeLatestChange].link">Learn more <span aria-hidden="true">→</span></a>
 <a class="latest-change-changelog" href="https://github.com/telgatech/gpp/blob/main/CHANGELOG.md">See changelog</a>
+</div>
+<div class="latest-change-controls" role="group" aria-label="Choose an update">
+<button
+v-for="(change, index) in latestChanges"
+:key="change.title"
+type="button"
+:aria-label="`Show ${change.title}`"
+:aria-pressed="activeLatestChange === index"
+@click="activeLatestChange = index"
+></button>
 </div>
 </footer>
 

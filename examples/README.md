@@ -74,6 +74,8 @@ The examples cover:
 - `sql.gpp` — direct full-SQL access through `gpp/sql`, with typed scalar and
   struct results, the shared `Executor` interface, and queries through both a
   database handle and an active transaction.
+- `csv.gpp` — streaming CSV rows into a class with an `init` and `_afterInit`,
+  or directly into an anonymous struct.
 - `prelude.gpp` — implicit slice, string, and map helpers from the GPP prelude.
 - `lambdas.gpp` — expression and block lambdas, contextual typing, explicit
   parameter types, ordinary function arguments, and closure capture.
@@ -89,6 +91,14 @@ The examples cover:
 - `todo-app.gpp` — a server-rendered SQLite todo app with a JSON API, OpenAPI
   and Swagger UI, ORM static query methods with exception-based error handling,
   and a context-aware cron cleanup job.
+- `accounts.gpp` — an experimental SQLite-backed `gpp/exp/http.Accounts` service
+  with an application `_notify` hook, automatic verification/welcome/reset/deletion
+  emails, account lifecycle hooks, a sign-in aware landing page, and a profile
+  page with password management. It uses a server-configured admin policy. It can
+  enable email OTP and authenticator TOTP with a stable `GPP_ACCOUNTS_OTP_KEY`,
+  require enrollment app-wide with `GPP_ACCOUNTS_REQUIRE_2FA=true`, and enable
+  optional JWT bearer sign-in with `GPP_ACCOUNTS_JWT_KEY`. The
+  example prints notifications to the console; run it with `GPP_ADMIN_EMAIL=you@example.com`.
 - `todo-app.go` — the standard Go counterpart to `todo-app.gpp`, with the same
   pages, SQLite model, API routes, OpenAPI document, and cleanup job. It uses
   package-level functions instead of app/store types, and `modernc.org/sqlite`;
@@ -121,7 +131,7 @@ The examples cover:
   annotated HTTP and WebSocket handlers, path parameters, status-aware JSON and text responses,
   standard `html/template` views selected by name or `{id}` path pattern,
   custom error templates, request context values, lifecycle hooks, graceful
-  shutdown, configurable ports, path and hostname mounts for independent route
+  shutdown, configurable ports, copyable flash-toast markup and script, path and hostname mounts for independent route
   classes, and opt-in OpenAPI JSON plus self-contained Swagger UI endpoints
   under the configured prefix.
 - `blog/` — a dummy company landing page at `/` alongside a mountable Markdown

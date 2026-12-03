@@ -269,24 +269,30 @@ concrete subclass type without declaring a separate method for every subclass.
 
 ```go
 class EntityFactory {
-    static func Create() *self {
-        return new(self)
+    static func Create(name string) *self {
+        return self(name)
     }
 }
 
 class User : EntityFactory {
     Name string
+
+    func init(name string) {
+        this.Name = name
+    }
 }
 
-user := User.Create()
-user.Name = "Ada"
+user := User.Create("Ada")
 ```
 
 `Create` is defined once on `EntityFactory`; the call through `User` makes `self`
 resolve to `User`, so `user` has type `*User`. The compiler treats `self` as an
 implicit generic type parameter and supplies the call-site class. It can appear
 in static method parameter and result types, and in the method body as a type
-argument, as in `Helper[self](...)`.
+argument, as in `Helper[self](...)`. A `self(...)` call in a static method
+constructs that concrete call-site class; its matching `init(...)` constructor
+and class initialization hooks run. Such self-constructing static methods
+must currently be declared and called within the same GPP package.
 
 `self` is a type, while `this` is an instance value. Using `self` does not add
 runtime dispatch: the method implementation is still selected statically.

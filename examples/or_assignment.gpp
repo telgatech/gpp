@@ -5,14 +5,14 @@ import "fmt"
 class Foo {}
 
 func main() {
-    var enabled bool
-    enabled ||= true
+	var enabled bool
+	enabled ||= true
 
-    var count *int
-    count ||= new(int)
+	var count *int
+	count ||= new(int)
 
-    var foo *Foo
-    foo ||= Foo()
+	var foo *Foo
+	foo ||= Foo()
 
-    fmt.Println(enabled, count != nil, foo != nil)
+	fmt.Println(enabled, count != nil, foo != nil)
 }
