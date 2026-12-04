@@ -19,10 +19,9 @@ class Person {
     Age int
 }
 
-func PrintPeople(file *os.File) error {
-    people, err := csv.Parse[Person](file)
-    if err != nil { return err }
-    return people.Each(person => println(person.Name, person.Age))
+func PrintPeople(file *os.File) {
+    people := csv.Parse[Person](file)
+    people.Each(person => println(person.Name, person.Age))
 }
 ```
 
@@ -49,8 +48,7 @@ Header names match GPP field or constructor parameter names without regard to ca
 Anonymous structs work when their fields follow the CSV column order, or when headers name those fields:
 
 ```go
-rows, err := csv.Parse[struct(name: string, age: int)](file)
-if err != nil { return err }
+rows := csv.Parse[struct(name: string, age: int)](file)
 rows.Each(row => println(row.name, row.age))
 ```
 
@@ -59,10 +57,9 @@ rows.Each(row => println(row.name, row.age))
 ```go
 import "fmt"
 
-people, err := csv.Parse[Person](file)
-if err != nil { return err }
+people := csv.Parse[Person](file)
 
-err = people.EachError(person => {
+people.EachError(person => {
     if person.Age < 0 { return fmt.Errorf("invalid age for %s", person.Name) }
     return nil
 })
@@ -78,7 +75,7 @@ class Account {
     Email string
 }
 
-accounts, err := csv.Parse[Account](file)
+accounts := csv.Parse[Account](file)
 ```
 
 Class `init` constructors can also provide the row values. With headers enabled, constructor parameters are matched by name; without headers, values are passed in parameter order. When a class has a matching constructor, it is called for each row.
@@ -88,7 +85,7 @@ Class `init` constructors can also provide the row values. With headers enabled,
 `Parse` accepts options corresponding to Go's CSV reader:
 
 ```go
-rows, err := csv.Parse[Person](file,
+rows := csv.Parse[Person](file,
     headers: true,
     delimiter: ';',
     comment: '#',
