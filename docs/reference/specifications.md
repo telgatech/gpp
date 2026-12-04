@@ -29,11 +29,11 @@ before each docs development or production build.
 - [Expression catch](./specifications/expr-catch)
 - [Lambdas](./specifications/lambdas)
 - [Structs](./specifications/structs)
-- [Serialization](./specifications/serialization)
 - [String interpolation](./specifications/string-interpolation)
 
 ## Application libraries
 
+- [Serialization](./specifications/serialization)
 - [HTTP](./specifications/std.http)
 - [HTTP Server-Sent Events](./specifications/std.http.sse)
 - [HTTP WebSockets](./specifications/std.http.websocket)

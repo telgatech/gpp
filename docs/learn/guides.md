@@ -12,7 +12,6 @@ compares it with the Go approach where useful, and then shows how to apply it.
 - [Multiple inheritance](./multiple-inheritance)
 - [Exception handling](./exceptions)
 - [Extension methods](./extensions)
-- [Serialization](./serialization)
 - [Class constructors](./classes#constructors-init)
 - [Static methods and factories](./static-methods)
 - [Named arguments and defaults](./named-arguments)
@@ -29,6 +28,7 @@ compares it with the Go approach where useful, and then shows how to apply it.
 
 ## Application features
 
+- [Generated serialization](./serialization)
 - [Typed templates](./templates)
 - [Embedded assets](./embedded-assets)
 - [HTTP servers and routes](./http)

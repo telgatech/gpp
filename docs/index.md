@@ -85,7 +85,7 @@ type="button"
 
 <details>
 <summary>What is GPP?</summary>
-<p>GPP is an experiment in adding higher-level language features to Go while preserving Go’s familiar tools, packages, and runtime. It adds features such as classes, multiple inheritance, overloading, exceptions, and built-in serialization.</p>
+<p>GPP is an experiment in adding higher-level language features to Go while preserving Go’s familiar tools, packages, and runtime. It adds features such as classes, multiple inheritance, overloading, and exceptions, alongside generated serialization support.</p>
 </details>
 
 <details>

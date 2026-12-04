@@ -21,7 +21,6 @@ const learnSidebar = [
       { text: 'Multiple inheritance', link: '/learn/multiple-inheritance' },
       { text: 'Exception handling', link: '/learn/exceptions' },
       { text: 'Extension methods', link: '/learn/extensions' },
-      { text: 'Serialization', link: '/learn/serialization' },
       { text: 'Static methods', link: '/learn/static-methods' },
       { text: 'Named arguments and defaults', link: '/learn/named-arguments' },
       { text: 'Anonymous structs', link: '/learn/structs' },
@@ -39,6 +38,7 @@ const learnSidebar = [
   {
     text: 'Build applications',
     items: [
+      { text: 'Serialization', link: '/learn/serialization' },
       { text: 'Typed templates', link: '/learn/templates' },
       { text: 'Embedded assets', link: '/learn/embedded-assets' },
       { text: 'HTTP servers and routes', link: '/learn/http' },
