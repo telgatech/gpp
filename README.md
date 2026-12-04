@@ -28,225 +28,124 @@ feature with comparisons and examples.
 <table>
 <thead><tr><th>Feature</th><th>Go</th><th>GPP</th></tr></thead>
 <tbody>
-<tr><td><a href="docs/features/classes.md">Classes</a></td><td><pre><code class="language-go">type User struct { Name string }
-func (u *User) Greet() string { return "Hi, " + u.Name }</code></pre></td><td><pre><code class="language-go">class User {
-    Name string
-    func Greet() string { return "Hi, " + this.Name }
-}</code></pre></td></tr>
-<tr><td><a href="docs/features/classes.md#access-public-private-and-protected">Access control</a></td><td><pre><code class="language-go">type Account struct {
-    Name string
-    pin  string // package-private
-}</code></pre></td><td><pre><code class="language-go">class Account {
-    Name string
-    pin string      // class-private
-    _balance int    // subclass-protected
-}</code></pre></td></tr>
-<tr><td><a href="docs/features/classes.md#constructors-init">Constructors</a></td><td><pre><code class="language-go">func NewUser(name string) *User {
-    return &amp;User{Name: name}
-}</code></pre></td><td><pre><code class="language-go">class User {
-    Name string
-    func init(name string) { this.Name = name }
-}
-user := User("Ada")</code></pre></td></tr>
-<tr><td><a href="docs/features/multiple-inheritance.md">Multiple inheritance</a></td><td><pre><code class="language-go">type User struct { Name string }
-type Audited struct { AuditID string }
-type Admin struct { User; Audited }</code></pre></td><td><pre><code class="language-go">class User { Name string }
-class Audited { AuditID string }
-class Admin : User, Audited {}</code></pre></td></tr>
-<tr><td><a href="docs/features/polymorphism.md">Polymorphism</a></td><td><pre><code class="language-go">type Notifier interface { Send() }
-type EmailNotifier struct{}
-func (EmailNotifier) Send() {}
-type App struct { Notifier Notifier }
-app := App{Notifier: EmailNotifier{}}</code></pre></td><td><pre><code class="language-go">class Notifier { func Send() {} }
-class EmailNotifier : Notifier { func Send() {} }
-class App { Notifier Notifier }
-app := App(Notifier: EmailNotifier())</code></pre></td></tr>
-<tr><td><a href="docs/features/overloading.md">Overloading</a></td><td><pre><code class="language-go">func FormatInt(value int) string { return strconv.Itoa(value) }
-func FormatText(value string) string { return value }</code></pre></td><td><pre><code class="language-go">func Format(value int) string { return strconv.Itoa(value) }
-func Format(value string) string { return value }</code></pre></td></tr>
-<tr><td><a href="docs/features/named-arguments.md">Named arguments and defaults</a></td><td><pre><code class="language-go">func Resize(width, height int) {}
-Resize(640, 480)</code></pre></td><td><pre><code class="language-go">func Resize(width int, height int = 480) {}
-Resize(width: 640)</code></pre></td></tr>
-<tr><td><a href="docs/features/structs.md">Anonymous structs</a></td><td><pre><code class="language-go">user := struct {
-    Name string
-    Active bool
-}{Name: "Ada", Active: true}</code></pre></td><td><pre><code class="language-go">user := struct(
-    Name: "Ada",
-    Active: true,
-)</code></pre></td></tr>
-<tr><td><a href="docs/features/enums.md">Enums</a></td><td><pre><code class="language-go">type Status string
-const Draft Status = "draft"
-const Published Status = "published"</code></pre></td><td><pre><code class="language-go">enum Status string {
-    Draft
-    Published
-}</code></pre></td></tr>
-<tr><td><a href="docs/features/classes.md#generics">Generic classes</a></td><td><pre><code class="language-go">type Box[T any] struct { Value T }</code></pre></td><td><pre><code class="language-go">class Box[T] {
-    Value T
-    func Get() T { return this.Value }
-}</code></pre></td></tr>
-<tr><td><a href="docs/features/lambdas.md">Lambdas</a></td><td><pre><code class="language-go">active := Filter(users, func(u User) bool {
-    return u.Active
-})</code></pre></td><td><pre><code class="language-go">active := users.Filter(user =&gt; user.Active)</code></pre></td></tr>
-<tr><td><a href="docs/features/extensions.md">Extension methods</a></td><td><pre><code class="language-go">func IsBlank(value string) bool {
-    return strings.TrimSpace(value) == ""
-}
-blank := IsBlank(input)</code></pre></td><td><pre><code class="language-go">extend string {
-    func IsBlank() bool { return this.TrimSpace() == "" }
-}
-blank := input.IsBlank()</code></pre></td></tr>
-<tr><td><a href="docs/features/interpolation.md">String interpolation</a></td><td><pre><code class="language-go">message := fmt.Sprintf("Hello %s", user.Name)</code></pre></td><td><pre><code class="language-go">message := "Hello {{user.Name}}"</code></pre></td></tr>
-<tr><td><a href="docs/features/regular-expressions.md">Regex switch and captures</a></td><td><pre><code class="language-go">func userID(path string) string {
-    match := regexp.MustCompile(`^/users/([^/]+)$`).FindStringSubmatch(path)
-    if len(match) &gt; 1 { return match[1] }
-    return ""
-}</code></pre></td><td><pre><code class="language-go">func userID(path string) string {
-    switch path {
-case regexp(`^/users/([^/]+)$`):
-        return match.Items[1]
-    }
-    return ""
-}</code></pre></td></tr>
-<tr><td><a href="docs/features/safe-access.md">Safe access</a></td><td><pre><code class="language-go">var name string
-if user != nil { name = user.Name }</code></pre></td><td><pre><code class="language-go">name := user?.Name</code></pre></td></tr>
-<tr><td><a href="docs/features/error-fallback.md">Error fallback</a></td><td><pre><code class="language-go">port, err := strconv.Atoi(raw)
-if err != nil { port = 8080 }</code></pre></td><td><pre><code class="language-go">port := strconv.Atoi(raw) ?? 8080</code></pre></td></tr>
-<tr><td><a href="docs/features/exceptions.md">Exceptions</a></td><td><pre><code class="language-go">func Read() error {
-    value, err := Load()
-    if err != nil { return err }
-    use(value)
-    return nil
-}</code></pre></td><td><pre><code class="language-go">func Read() {
-    try {
-        value := Load()
-        use(value)
-    } catch os.PathError, os.SyscallError err {
-        log.Println(err)
-    } finally { release() }
-}</code></pre></td></tr>
-<tr><td><a href="docs/features/conditional-expressions.md">Conditional expressions</a></td><td><pre><code class="language-go">var label string
-if enabled { label = "on" } else { label = "off" }</code></pre></td><td><pre><code class="language-go">label := enabled ? "on" : "off"</code></pre></td></tr>
-<tr><td><a href="docs/features/operators.md">Operators</a></td><td><pre><code class="language-go">if !enabled { enabled = loadEnabled() }</code></pre></td><td><pre><code class="language-go">enabled ||= loadEnabled()</code></pre></td></tr>
-<tr><td><a href="docs/guide/language.md#typed-slices-and-arrays">Typed slice literals</a></td><td><pre><code class="language-go">scores := []int{3, 1, 2}
-empty := []int{}</code></pre></td><td><pre><code class="language-go">scores := int[3, 1, 2]
-empty := int[]</code></pre></td></tr>
-<tr><td><a href="docs/features/annotations.md">ORM metadata</a></td><td><pre><code class="language-go">type Employee struct {
-    Name string `db:"employee_name"`
-}</code></pre></td><td><pre><code class="language-go">class Employee : orm.Model @{orm.Table("employees")} {
-    Name string @{orm.Column("employee_name")}
-}</code></pre></td></tr>
-<tr><td><a href="docs/features/serialization.md">Generated serialization</a></td><td><pre><code class="language-go">data, err := json.Marshal(user)</code></pre></td><td><pre><code class="language-go">class User @{encoding.Serializable} { Name string }
-data := user.ToJSON()</code></pre></td></tr>
-<tr><td><a href="docs/features/static-methods.md">Static methods and `self`</a></td><td><pre><code class="language-go">func NewUser(name string) *User {
-    return &amp;User{Name: name}
-}
-user := NewUser("Ada")</code></pre></td><td><pre><code class="language-go">class EntityFactory {
-    static func Create(name string) *self {
-        return self(name)
-    }
-}
-class User : EntityFactory {
-    Name string
-    func init(name string) { this.Name = name }
-}
-user := User.Create("Ada")</code></pre></td></tr>
-<tr><td><a href="docs/features/polymorphism.md#define-a-shared-contract">Interfaces</a></td><td><pre><code class="language-go">type Greeter interface {
-    Greet() string
-}</code></pre></td><td><pre><code class="language-go">interface Greeter {
-    Greet() string
-}</code></pre></td></tr>
+<tr><td><a href="docs/learn/classes.md">Classes</a></td><td><code>type User struct { Name string }<br>func (u *User) Greet() string { return "Hi, " + u.Name }</code></td><td><code>class User {<br>&nbsp;&nbsp;&nbsp;&nbsp;Name string<br>&nbsp;&nbsp;&nbsp;&nbsp;func Greet() string { return "Hi, " + this.Name }<br>}</code></td></tr>
+<tr><td><a href="docs/learn/classes.md#access-public-private-and-protected">Access control</a></td><td><code>type Account struct {<br>&nbsp;&nbsp;&nbsp;&nbsp;Name string<br>&nbsp;&nbsp;&nbsp;&nbsp;pin  string // package-private<br>}</code></td><td><code>class Account {<br>&nbsp;&nbsp;&nbsp;&nbsp;Name string<br>&nbsp;&nbsp;&nbsp;&nbsp;pin string      // class-private<br>&nbsp;&nbsp;&nbsp;&nbsp;_balance int    // subclass-protected<br>}</code></td></tr>
+<tr><td><a href="docs/learn/classes.md#constructors-init">Constructors</a></td><td><code>func NewUser(name string) *User {<br>&nbsp;&nbsp;&nbsp;&nbsp;return &amp;User{Name: name}<br>}</code></td><td><code>class User {<br>&nbsp;&nbsp;&nbsp;&nbsp;Name string<br>&nbsp;&nbsp;&nbsp;&nbsp;func init(name string) { this.Name = name }<br>}<br>user := User("Ada")</code></td></tr>
+<tr><td><a href="docs/learn/multiple-inheritance.md">Multiple inheritance</a></td><td><code>type User struct { Name string }<br>type Audited struct { AuditID string }<br>type Admin struct { User; Audited }</code></td><td><code>class User { Name string }<br>class Audited { AuditID string }<br>class Admin : User, Audited {}</code></td></tr>
+<tr><td><a href="docs/learn/polymorphism.md">Polymorphism</a></td><td><code>type Notifier interface { Send() }<br>type EmailNotifier struct{}<br>func (EmailNotifier) Send() {}<br>type App struct { Notifier Notifier }<br>app := App{Notifier: EmailNotifier{}}</code></td><td><code>class Notifier { func Send() {} }<br>class EmailNotifier : Notifier { func Send() {} }<br>class App { Notifier Notifier }<br>app := App(Notifier: EmailNotifier())</code></td></tr>
+<tr><td><a href="docs/learn/overloading.md">Overloading</a></td><td><code>func FormatInt(value int) string { return strconv.Itoa(value) }<br>func FormatText(value string) string { return value }</code></td><td><code>func Format(value int) string { return strconv.Itoa(value) }<br>func Format(value string) string { return value }</code></td></tr>
+<tr><td><a href="docs/learn/named-arguments.md">Named arguments and defaults</a></td><td><code>func Resize(width, height int) {}<br>Resize(640, 480)</code></td><td><code>func Resize(width int, height int = 480) {}<br>Resize(width: 640)</code></td></tr>
+<tr><td><a href="docs/learn/structs.md">Anonymous structs</a></td><td><code>user := struct {<br>&nbsp;&nbsp;&nbsp;&nbsp;Name string<br>&nbsp;&nbsp;&nbsp;&nbsp;Active bool<br>}{Name: "Ada", Active: true}</code></td><td><code>user := struct(<br>&nbsp;&nbsp;&nbsp;&nbsp;Name: "Ada",<br>&nbsp;&nbsp;&nbsp;&nbsp;Active: true,<br>)</code></td></tr>
+<tr><td><a href="docs/learn/enums.md">Enums</a></td><td><code>type Status string<br>const Draft Status = "draft"<br>const Published Status = "published"</code></td><td><code>enum Status string {<br>&nbsp;&nbsp;&nbsp;&nbsp;Draft<br>&nbsp;&nbsp;&nbsp;&nbsp;Published<br>}</code></td></tr>
+<tr><td><a href="docs/learn/classes.md#generics">Generic classes</a></td><td><code>type Box[T any] struct { Value T }</code></td><td><code>class Box[T] {<br>&nbsp;&nbsp;&nbsp;&nbsp;Value T<br>&nbsp;&nbsp;&nbsp;&nbsp;func Get() T { return this.Value }<br>}</code></td></tr>
+<tr><td><a href="docs/learn/lambdas.md">Lambdas</a></td><td><code>active := Filter(users, func(u User) bool {<br>&nbsp;&nbsp;&nbsp;&nbsp;return u.Active<br>})</code></td><td><code>active := users.Filter(user =&gt; user.Active)</code></td></tr>
+<tr><td><a href="docs/learn/extensions.md">Extension methods</a></td><td><code>func IsBlank(value string) bool {<br>&nbsp;&nbsp;&nbsp;&nbsp;return strings.TrimSpace(value) == ""<br>}<br>blank := IsBlank(input)</code></td><td><code>extend string {<br>&nbsp;&nbsp;&nbsp;&nbsp;func IsBlank() bool { return this.TrimSpace() == "" }<br>}<br>blank := input.IsBlank()</code></td></tr>
+<tr><td><a href="docs/learn/interpolation.md">String interpolation</a></td><td><code>message := fmt.Sprintf("Hello %s", user.Name)</code></td><td><code>message := "Hello {{user.Name}}"</code></td></tr>
+<tr><td><a href="docs/learn/regular-expressions.md">Regex switch and captures</a></td><td><code>func userID(path string) string {<br>&nbsp;&nbsp;&nbsp;&nbsp;match := regexp.MustCompile(`^/users/([^/]+)$`).FindStringSubmatch(path)<br>&nbsp;&nbsp;&nbsp;&nbsp;if len(match) &gt; 1 { return match[1] }<br>&nbsp;&nbsp;&nbsp;&nbsp;return ""<br>}</code></td><td><code>func userID(path string) string {<br>&nbsp;&nbsp;&nbsp;&nbsp;switch path {<br>case regexp(`^/users/([^/]+)$`):<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return match.Items[1]<br>&nbsp;&nbsp;&nbsp;&nbsp;}<br>&nbsp;&nbsp;&nbsp;&nbsp;return ""<br>}</code></td></tr>
+<tr><td><a href="docs/learn/safe-access.md">Safe access</a></td><td><code>var name string<br>if user != nil { name = user.Name }</code></td><td><code>name := user?.Name</code></td></tr>
+<tr><td><a href="docs/learn/error-fallback.md">Error fallback</a></td><td><code>port, err := strconv.Atoi(raw)<br>if err != nil { port = 8080 }</code></td><td><code>port := strconv.Atoi(raw) ?? 8080</code></td></tr>
+<tr><td><a href="docs/learn/exceptions.md">Exceptions</a></td><td><code>func Read() error {<br>&nbsp;&nbsp;&nbsp;&nbsp;value, err := Load()<br>&nbsp;&nbsp;&nbsp;&nbsp;if err != nil { return err }<br>&nbsp;&nbsp;&nbsp;&nbsp;use(value)<br>&nbsp;&nbsp;&nbsp;&nbsp;return nil<br>}</code></td><td><code>func Read() {<br>&nbsp;&nbsp;&nbsp;&nbsp;try {<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;value := Load()<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;use(value)<br>&nbsp;&nbsp;&nbsp;&nbsp;} catch os.PathError, os.SyscallError err {<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;log.Println(err)<br>&nbsp;&nbsp;&nbsp;&nbsp;} finally { release() }<br>}</code></td></tr>
+<tr><td><a href="docs/learn/conditional-expressions.md">Conditional expressions</a></td><td><code>var label string<br>if enabled { label = "on" } else { label = "off" }</code></td><td><code>label := enabled ? "on" : "off"</code></td></tr>
+<tr><td><a href="docs/learn/operators.md">Operators</a></td><td><code>if !enabled { enabled = loadEnabled() }</code></td><td><code>enabled ||= loadEnabled()</code></td></tr>
+<tr><td><a href="docs/reference/specifications/slice-array-literals.md">Typed slice literals</a></td><td><code>scores := []int{3, 1, 2}<br>empty := []int{}</code></td><td><code>scores := int[3, 1, 2]<br>empty := int[]</code></td></tr>
+<tr><td><a href="docs/learn/annotations.md">ORM metadata</a></td><td><code>type Employee struct {<br>&nbsp;&nbsp;&nbsp;&nbsp;Name string `db:"employee_name"`<br>}</code></td><td><code>class Employee : orm.Model @{orm.Table("employees")} {<br>&nbsp;&nbsp;&nbsp;&nbsp;Name string @{orm.Column("employee_name")}<br>}</code></td></tr>
+<tr><td><a href="docs/learn/serialization.md">Generated serialization</a></td><td><code>data, err := json.Marshal(user)</code></td><td><code>class User @{encoding.Serializable} { Name string }<br>data := user.ToJSON()</code></td></tr>
+<tr><td><a href="docs/learn/static-methods.md">Static methods and `self`</a></td><td><code>func NewUser(name string) *User {<br>&nbsp;&nbsp;&nbsp;&nbsp;return &amp;User{Name: name}<br>}<br>user := NewUser("Ada")</code></td><td><code>class EntityFactory {<br>&nbsp;&nbsp;&nbsp;&nbsp;static func Create(name string) *self {<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return self(name)<br>&nbsp;&nbsp;&nbsp;&nbsp;}<br>}<br>class User : EntityFactory {<br>&nbsp;&nbsp;&nbsp;&nbsp;Name string<br>&nbsp;&nbsp;&nbsp;&nbsp;func init(name string) { this.Name = name }<br>}<br>user := User.Create("Ada")</code></td></tr>
+<tr><td><a href="docs/learn/polymorphism.md#define-a-shared-contract">Interfaces</a></td><td><code>type Greeter interface {<br>&nbsp;&nbsp;&nbsp;&nbsp;Greet() string<br>}</code></td><td><code>interface Greeter {<br>&nbsp;&nbsp;&nbsp;&nbsp;Greet() string<br>}</code></td></tr>
 </tbody>
 </table>
 
 ### Language features
 
-- **[Classes](docs/features/classes.md)** — Group fields and methods around an
+- **[Classes](docs/learn/classes.md)** — Group fields and methods around an
   implicit `this`, with concise construction and generated Go structs.
-- **[Static methods](docs/features/static-methods.md)** — Put
+- **[Static methods](docs/learn/static-methods.md)** — Put
   type-level operations on a class and provide named ways to construct values.
-- **[Polymorphism](docs/features/polymorphism.md)** — Use class values through
+- **[Polymorphism](docs/learn/polymorphism.md)** — Use class values through
   compatible base types and interfaces, including when calling methods.
-- **[Class inheritance](docs/features/multiple-inheritance.md)** — Compose
+- **[Class inheritance](docs/learn/multiple-inheritance.md)** — Compose
   behavior from multiple base classes, with qualified access when members conflict.
-- **[Overloaded functions](docs/features/overloading.md)** — Reuse a function or method
+- **[Overloaded functions](docs/learn/overloading.md)** — Reuse a function or method
   name for different arities and statically distinguishable argument types.
-- **[Named arguments and defaults](docs/features/named-arguments.md)** — Make
+- **[Named arguments and defaults](docs/learn/named-arguments.md)** — Make
   call sites clearer and omit arguments that have a declared default.
-- **[Anonymous structs](docs/features/structs.md)** — Pass composite values
+- **[Anonymous structs](docs/learn/structs.md)** — Pass composite values
   without declaring one-off structs for every function boundary.
-- **[Enums](docs/features/enums.md)** — Define typed value sets with validation,
+- **[Enums](docs/learn/enums.md)** — Define typed value sets with validation,
   ordered members, and exhaustive switch checking.
 - **[Generic classes and functions](spec/generic-classes.md)** — Reuse
   type-safe classes and functions across value types, with Go-compatible type
   constraints and explicit constructor type arguments.
-- **[Lambdas and the prelude](docs/features/lambdas.md)** — Write concise
+- **[Lambdas and the prelude](docs/learn/lambdas.md)** — Write concise
   functions and use familiar collection, string, and map helpers.
-- **[Typed slices and arrays](docs/guide/language.md#typed-slices-and-arrays)** —
+- **[Typed slices and arrays](docs/reference/specifications/slice-array-literals.md)** —
   Declare slices, nested slices, fixed arrays, and empty slices with their type
   written once.
-- **[Extension methods](docs/features/extensions.md)** — Add compile-time
+- **[Extension methods](docs/learn/extensions.md)** — Add compile-time
   methods to existing types, including several types in one extension block.
-- **[String interpolation](docs/features/interpolation.md)** — Embed values in
+- **[String interpolation](docs/learn/interpolation.md)** — Embed values in
   double-quoted strings, with formatting and `String()` support. Raw strings
   retain their literal Go behavior.
-- **[Regular expressions](docs/features/regular-expressions.md)** — Compile
+- **[Regular expressions](docs/learn/regular-expressions.md)** — Compile
   and use regular expressions through concise prelude helpers.
-- **[Safe access](docs/features/safe-access.md)** — Use `?.` to access members
+- **[Safe access](docs/learn/safe-access.md)** — Use `?.` to access members
   of nullable class values without repeating explicit nil checks.
-- **[Error fallback](docs/features/error-fallback.md)** — Use `??` to
+- **[Error fallback](docs/learn/error-fallback.md)** — Use `??` to
   evaluate a fallback only when the value on its left is absent or erroneous.
-- **[Exception handling](docs/features/exceptions.md)** — Keep Go-style error
+- **[Exception handling](docs/learn/exceptions.md)** — Keep Go-style error
   values while adding `throw`, `try`, typed `catch`, and `finally` syntax.
-- **[Annotations and introspection](docs/features/annotations.md)** — Declare
+- **[Annotations and introspection](docs/learn/annotations.md)** — Declare
   typed metadata, validate its targets, and inspect it at runtime.
-- **[Program exit hook](docs/features/at-exit.md)** — Register `atExit` work
+- **[Program exit hook](docs/learn/at-exit.md)** — Register `atExit` work
   that runs during normal program shutdown.
 
 ### Application features and standard library
 
-- **[Serialization](docs/features/serialization.md)** — Generate JSON, YAML,
+- **[Serialization](docs/learn/serialization.md)** — Generate JSON, YAML,
   and GOB conversion methods from class annotations and field metadata.
-- **[HTTP servers and routes](docs/features/http.md)** — Build servers with
+- **[HTTP servers and routes](docs/learn/http.md)** — Build servers with
   annotated routing, request binding, middleware, and lifecycle hooks.
-- **[OpenAPI, Swagger, and OAuth](docs/features/api-documentation.md)** —
+- **[OpenAPI, Swagger, and OAuth](docs/learn/api-documentation.md)** —
   Generate API documentation and interactive Swagger UI, with OAuth/OIDC support.
-- **[Typed SQL queries](docs/features/sql.md)** — Return scalars, anonymous or
+- **[Typed SQL queries](docs/learn/sql.md)** — Return scalars, anonymous or
   named structs, or models from full SQL statements.
-- **[ORM models](docs/features/orm.md)** — Map annotated models to tables and
+- **[ORM models](docs/learn/orm.md)** — Map annotated models to tables and
   use model-oriented queries and persistence hooks.
-- **[Embedded assets](docs/features/embedded-assets.md)** — Include files and
+- **[Embedded assets](docs/learn/embedded-assets.md)** — Include files and
   directories in the program through source-level declarations.
-- **[Cron scheduling](docs/guide/standard-library/cron.md)** — Schedule
+- **[Cron scheduling](docs/library/cron.md)** — Schedule
   annotated functions or dynamic jobs with explicit start and stop controls.
-- **[Experimental packages](docs/guide/standard-library/exp.md)** — Explore
+- **[Experimental packages](docs/library/exp.md)** — Explore
   experimental packages, including the HTTP client and durable work queue.
-- **[Suite-based tests](docs/features/testing.md)** — Organize tests into
+- **[Suite-based tests](docs/learn/testing.md)** — Organize tests into
   suites, methods, and annotations, then run them through `gpp test`.
-- **[Typed templates](docs/features/templates.md)** — Define HTML/XML templates
+- **[Typed templates](docs/learn/templates.md)** — Define HTML/XML templates
   as functions and render them with Go's `html/template` protections.
-- **[External template reloads](docs/features/template-reload.md)** — Reload
+- **[External template reloads](docs/learn/template-reload.md)** — Reload
   `.gpp.tpl` files during development without rebuilding the server.
 
 ### Go compatibility and tooling
 
-- **[Go compatibility](docs/features/packages.md)** — Use ordinary Go imports
+- **[Go compatibility](docs/learn/packages.md)** — Use ordinary Go imports
   and dotted GPP packages mapped to module paths; standalone programs can omit
   `package main`.
-- **[Go and GPP interop](docs/features/interop.md)** — Call Go from GPP
+- **[Go and GPP interop](docs/learn/interop.md)** — Call Go from GPP
   and GPP from Go while compiling both languages in one project.
-- **[Project CLI](docs/features/project-cli.md)** — Initialize, build, run,
-  test, format, and inspect GPP projects with the `gpp` command.
-- **[Formatter](docs/features/formatter.md)** — Format GPP syntax consistently
+- **[Project CLI](docs/learn/project-cli.md)** — Initialize, build, and run
+  GPP projects while keeping generated Go in a system-cache workspace.
+- **[Formatter](docs/learn/formatter.md)** — Format GPP syntax consistently
   and check formatting in CI.
-- **[Source documentation](docs/features/source-docs.md)** — Read declarations
+- **[Source documentation](docs/learn/source-docs.md)** — Read declarations
   and API documentation directly from GPP source.
-- **[Language server](docs/features/language-server.md)** — Get editor
+- **[Language server](docs/learn/language-server.md)** — Get editor
   diagnostics, completion, navigation, semantic highlighting, and quick fixes.
 
 ### Visual Studio Code
 
-The [GPP VS Code extension](https://github.com/telgatech/gpp-vscode) provides
-GPP syntax highlighting, snippets, formatting, and optional language-server
-support for diagnostics, completion, and navigation.
+The [GPP VS Code extension](
+https://marketplace.visualstudio.com/items?itemName=telgatech.telga-goplusplus-vscode
+) provides GPP syntax highlighting, snippets, formatting, and optional
+language-server support for diagnostics, completion, and navigation.
 
 The editor view below shows the [`Todo` model in the full example](examples/todo-app.gpp).
 
@@ -386,7 +285,7 @@ logs never go to stdout.
 ## Documentation site
 
 The technical documentation is built with VitePress. It includes a practical
-landing page, getting-started and language guides, compiler/tooling notes, and
+landing page, installation, feature, and tooling guides, compiler notes, and
 the specifications mirrored from `spec/` at build time:
 
 ```bash

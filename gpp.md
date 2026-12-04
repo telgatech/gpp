@@ -329,7 +329,7 @@ run commands, dependency and import management, a formatter, source
 documentation, and a language server. During development, `gpp run` can watch
 external `.gpp.tpl` templates and reload them after edits.
 
-The [feature index](https://github.com/telgatech/gpp/tree/main/docs/features)
+The [feature index](https://github.com/telgatech/gpp/blob/main/docs/learn/guides.md)
 links to guides for language features, application libraries, and tools. Use
 `gpp build`, `gpp run`, `gpp test`, and `gpp fmt` to build, run, test, and
 format a project. `gpp doc`, `gpp fiximports`, `gpp doctor`, and `gpp lsp`

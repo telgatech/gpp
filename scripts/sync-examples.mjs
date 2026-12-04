@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const sourceDir = path.join(root, 'examples')
-const destinationDir = path.join(root, 'docs', 'examples')
+const destinationDir = path.join(root, 'docs', 'build', 'examples')
 
 const readme = await readFile(path.join(sourceDir, 'README.md'), 'utf8')
 const descriptions = new Map()
@@ -30,6 +30,58 @@ const companionFiles = new Map([
   ['foo.gpp', ['foo.bar.gpp']],
   ['embed.gpp', ['embed_assets/index.html', 'embed_schema.sql']],
   ['tpl.gpp', ['tpl_external.gpp.tpl']],
+])
+
+const exampleTitles = new Map([
+  ['accounts.gpp', 'User accounts'],
+  ['annotation_inheritance.gpp', 'Annotation inheritance'],
+  ['annotations.gpp', 'Annotations'],
+  ['assignments.gpp', 'Compound assignments'],
+  ['cache.gpp', 'Typed cache'],
+  ['classes.gpp', 'Classes and inheritance'],
+  ['constructors.gpp', 'Constructors'],
+  ['containers.gpp', 'Generic containers'],
+  ['cron.gpp', 'Scheduled jobs'],
+  ['csv.gpp', 'CSV parsing'],
+  ['embed.gpp', 'Embedded assets'],
+  ['enums.gpp', 'Enums'],
+  ['exceptions.gpp', 'Exception handling'],
+  ['expr_catch.gpp', 'Catch errors in expressions'],
+  ['extension_methods.gpp', 'Extension methods'],
+  ['foo.gpp', 'Import a dotted GPP package'],
+  ['generics.gpp', 'Generics'],
+  ['hello.gpp', 'Hello, GPP'],
+  ['html_template.gpp', 'HTML templates'],
+  ['http.gpp', 'HTTP server'],
+  ['imports.gpp', 'Go imports'],
+  ['inheritance.gpp', 'Multiple inheritance'],
+  ['init_constructors.gpp', 'Constructor overloading'],
+  ['interfaces.gpp', 'Interfaces'],
+  ['introspection.gpp', 'Annotation introspection'],
+  ['lambdas.gpp', 'Lambdas'],
+  ['multi_error_fallback.gpp', 'Error fallback with multiple results'],
+  ['multi_extension.gpp', 'Multi-type extension methods'],
+  ['oauth.gpp', 'OAuth and OIDC'],
+  ['operators.gpp', 'Operators'],
+  ['or_assignment.gpp', 'Conditional defaults'],
+  ['orm.gpp', 'ORM models'],
+  ['overloading.gpp', 'Function and method overloading'],
+  ['polymorphism.gpp', 'Polymorphism'],
+  ['prelude.gpp', 'GPP prelude'],
+  ['queue.gpp', 'Durable work queue'],
+  ['regexp.gpp', 'Regular expressions'],
+  ['safe_access.gpp', 'Safe access'],
+  ['serialization.gpp', 'Serialization'],
+  ['slices.gpp', 'Slices and arrays'],
+  ['sql.gpp', 'Typed SQL queries'],
+  ['sse.gpp', 'Server-sent events'],
+  ['static_methods.gpp', 'Static methods'],
+  ['string_interpolation.gpp', 'String interpolation'],
+  ['structs.gpp', 'Structs'],
+  ['testing.gpp', 'Suite-based tests'],
+  ['todo-app.gpp', 'Todo application'],
+  ['tpl.gpp', 'Typed templates'],
+  ['workflow.gpp', 'Durable workflows'],
 ])
 
 function slug(value) {
@@ -76,6 +128,8 @@ for (const file of rootFiles) {
     : ''
   const summary = descriptions.get(file)
   if (!summary) throw new Error(`Missing example description for ${file} in examples/README.md`)
+  const title = exampleTitles.get(file)
+  if (!title) throw new Error(`Missing example title for ${file} in scripts/sync-examples.mjs`)
   const notes = file === 'serialization.gpp'
     ? ['The YAML portion requires `gopkg.in/yaml.v3`; run `go get gopkg.in/yaml.v3` in the generated module before running the example.']
     : []
@@ -86,7 +140,7 @@ for (const file of rootFiles) {
       : `gpp run examples/${file}`
   entries.push(await writeExamplePage({
     name: file,
-    title: file,
+    title,
     summary: `${summary}${relatedDescription}`,
     command,
     files: relatedFiles,
@@ -167,12 +221,11 @@ for (const section of sections) {
     if (!entry) throw new Error(`Example ${slug} is missing from the generated entries`)
     if (groupedSlugs.has(slug)) throw new Error(`Example ${slug} appears in multiple index sections`)
     groupedSlugs.add(slug)
-    const title = entry.title.endsWith('.gpp') ? `\`${entry.title}\`` : entry.title
-    index += `- [${title}](/examples/${entry.slug}) — ${entry.summary}\n`
+    index += `- [${entry.title}](/build/examples/${entry.slug}) — ${entry.summary}\n`
   }
 }
 const ungrouped = entries.filter((entry) => !groupedSlugs.has(entry.slug))
 if (ungrouped.length > 0) throw new Error(`Examples missing an index section: ${ungrouped.map((entry) => entry.slug).join(', ')}`)
 await writeFile(path.join(destinationDir, 'index.md'), index)
 
-console.log(`Generated ${entries.length} runnable example pages in docs/examples`)
+console.log(`Generated ${entries.length} runnable example pages in docs/build/examples`)

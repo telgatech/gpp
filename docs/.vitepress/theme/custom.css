@@ -674,3 +674,149 @@ html.dark .VPHomeHero .container .image-container::after {
 .dark .feature-card .feature-code .shiki span {
   color: var(--shiki-dark);
 }
+
+.VPSidebarItem.is-active > .item > .link {
+  margin-inline: -8px;
+  padding-inline: 8px;
+  border-radius: 7px;
+  background: var(--vp-c-brand-soft);
+}
+
+.VPSidebarItem.is-active > .item > .link > .text {
+  color: var(--vp-c-brand-1) !important;
+  font-weight: 650;
+}
+
+.VPSidebarItem.is-active > .item > .indicator {
+  background-color: transparent;
+}
+
+.VPLocalNav .VPOutlineDropdown {
+  display: none !important;
+}
+
+@media (min-width: 960px) {
+  .VPLocalNav {
+    display: none !important;
+  }
+
+  .VPNavBar:not(.home) .wrapper {
+    padding: 0 32px !important;
+  }
+
+  .VPNavBar:not(.home) .container {
+    max-width: none !important;
+  }
+
+  html:has(.VPContent:not(.is-home)),
+  body:has(.VPContent:not(.is-home)),
+  .Layout:has(.VPContent:not(.is-home)) {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .Layout:has(.VPContent:not(.is-home)) {
+    height: 100vh;
+  }
+
+  .VPContent:not(.is-home) {
+    height: calc(100vh - var(--vp-layout-top-height, 0px));
+    overflow: hidden;
+  }
+
+  .VPNavBar.has-sidebar .wrapper {
+    padding: 0 32px !important;
+  }
+
+  .VPNavBar.has-sidebar > .wrapper > .container > .title {
+    position: relative !important;
+    top: auto !important;
+    left: auto !important;
+    z-index: auto !important;
+    width: auto !important;
+    height: var(--vp-nav-height);
+    padding: 0 !important;
+    background: transparent !important;
+  }
+
+  .VPNavBar.has-sidebar .VPNavBarTitle .title {
+    width: auto !important;
+    padding: 0 !important;
+    border-bottom: 0 !important;
+  }
+
+  .VPNavBar.has-sidebar .content {
+    padding: 0 !important;
+  }
+
+  .VPNavBar.has-sidebar .divider {
+    padding-left: 0 !important;
+  }
+
+  .VPContent.has-sidebar {
+    padding-right: 0 !important;
+    padding-left: var(--vp-sidebar-width) !important;
+  }
+
+  .VPContent.has-sidebar .VPDoc:not(:has(.cookbook-page)) {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .VPSidebar {
+    top: calc(var(--vp-layout-top-height, 0px) + var(--vp-nav-height)) !important;
+    width: var(--vp-sidebar-width) !important;
+    max-width: none !important;
+    padding-top: 0 !important;
+    padding-right: 24px !important;
+    padding-left: 24px !important;
+    border-right: 1px solid var(--vp-c-divider);
+  }
+
+  .VPDoc:not(:has(.cookbook-page)) {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    padding: 0 !important;
+  }
+
+  .VPDoc:not(:has(.cookbook-page)) .container {
+    display: block !important;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    max-width: none !important;
+    margin: 0;
+  }
+
+  .VPDoc:not(:has(.cookbook-page)) .content {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
+    max-width: none !important;
+    margin: 0;
+    padding: 36px clamp(24px, 5vw, 72px) 64px !important;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .VPDoc:not(:has(.cookbook-page)) .content-container {
+    width: 100%;
+    max-width: 900px;
+    margin: 0 auto;
+  }
+
+  .VPDoc:not(:has(.cookbook-page)) .vp-doc > h1:first-child {
+    position: sticky;
+    top: -36px;
+    z-index: 2;
+    margin-top: 0;
+    padding: 36px 0 16px;
+    border-bottom: 1px solid var(--vp-c-divider);
+    background: var(--vp-c-bg);
+  }
+}

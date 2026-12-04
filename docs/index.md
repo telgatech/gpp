@@ -3,14 +3,14 @@ layout: home
 
 hero:
   text: Go. Evolved.
-  tagline: "Write less. Do more. Ship faster!"
+  tagline: "Same language you love, now with more freedom!"
   actions:
     - theme: brand
-      text: Explore features
-      link: /#gopher-learns-new-tricks
+      text: Take a quick tour
+      link: "#language-tour"
     - theme: alt
-      text: Build your first project
-      link: /guide/getting-started
+      text: Get started
+      link: /learn/installation
 ---
 
 <script setup>
@@ -22,13 +22,13 @@ const latestChanges = [
     date: '2026-12-03',
     title: 'Built-in account management',
     description: 'Add account management to your app with signup, sign-in, email verification, password recovery, sessions, and two-factor authentication by email code or authenticator app.',
-    link: '/guide/standard-library/exp-http#accounts',
+    link: '/library/exp-http#accounts',
   },
   {
     date: '2026-11-05',
     title: 'Typed database queries',
     description: 'Use gpp/sql for typed scalar and struct queries, and gpp/orm for model-based persistence.',
-    link: '/features/sql',
+    link: '/learn/sql',
   },
 ]
 const activeLatestChange = ref(0)
@@ -100,12 +100,12 @@ type="button"
 
 <details>
 <summary>How does GPP work with Go?</summary>
-<p>GPP lowers to ordinary Go, so projects can use existing Go packages and interoperate with Go code. Compile <code>.gpp</code> files with the <code>gpp</code> CLI; the Go toolchain then builds and runs the generated Go. <a href="/guide/getting-started">Get started</a> or browse the <a href="/examples/">complete examples</a>.</p>
+<p>GPP lowers to ordinary Go, so projects can use existing Go packages and interoperate with Go code. Compile <code>.gpp</code> files with the <code>gpp</code> CLI; the Go toolchain then builds and runs the generated Go. <a href="/learn/installation">Install GPP</a> or browse the <a href="/build/examples/">complete examples</a>.</p>
 </details>
 
 <details>
 <summary>Can I adopt GPP gradually?</summary>
-<p>Yes. Start with familiar Go syntax and compile <code>.go</code> files with <code>gpp run</code>. Add GPP features like classes or named arguments when they help, and keep existing Go code alongside it. See <a href="/features/interop">how Go and GPP work together</a>.</p>
+<p>Yes. Start with familiar Go syntax and compile <code>.go</code> files with <code>gpp run</code>. Add GPP features like classes or named arguments when they help, and keep existing Go code alongside it. See <a href="/learn/interop">how Go and GPP work together</a>.</p>
 </details>
 
 <details>
@@ -115,8 +115,8 @@ type="button"
 
 
 <details>
-<summary>I swear this worked yesterday. Why is it broken today?</summary>
-<p>That’s frustrating, and we’re sorry. GPP is still an early release, and we’re moving quickly while we work out the right language and API surface. This can cause regressions; as features settle and are locked down, breaking changes should become less frequent. First, install the latest version and try again—a recent fix may already have resolved it. If it still fails, report it through <a href="https://github.com/telgatech/gpp/issues">GitHub Issues</a> with your current GPP version, the last version that worked, a small reproducer, and the full error output.</p>
+<summary>How do I report bugs?</summary>
+<p>Please report bugs through <a href="https://github.com/telgatech/gpp/issues">GitHub Issues</a> with your current GPP version, the last version that worked, a small reproducer, and the full error output.</p>
 </details>
 
 <details>
@@ -136,7 +136,7 @@ type="button"
 
 <details>
 <summary>How can I try GPP?</summary>
-<p>Follow the <a href="/guide/getting-started">Getting Started guide</a> to install GPP and create your first project.</p>
+<p>Follow the <a href="/learn/installation">installation guide</a> to install GPP and create your first project.</p>
 </details>
 
 </div>
@@ -145,7 +145,7 @@ type="button"
 <div class="catalog-footer-copy">
 <p class="catalog-footer-eyebrow">Ready to try GPP?</p>
 <h2>Build your first project</h2>
-<p>GPP compiles to ordinary Go, so you can keep the packages, tools, and deployment flow you already know.</p>
+<p>Installing GPP is easy, and if you know Go, we think you’ll pick up the essentials in an afternoon!</p>
 </div>
-<a href="/guide/getting-started">Get started <span aria-hidden="true">→</span></a>
+<a href="/learn/installation">Get started <span aria-hidden="true">→</span></a>
 </footer>

@@ -1,6 +1,218 @@
 import { defineConfig } from 'vitepress'
+import { readFileSync, readdirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 const siteDescription = 'A superset of Go with modern language features including classes, inheritance, generics, function overloading, named arguments, exceptions, extension methods, annotations, records, enums and more!'
+
+const learnSidebar = [
+  {
+    text: 'Start here',
+    items: [
+      { text: 'Installation', link: '/learn/installation' },
+      { text: 'Tooling', link: '/learn/tooling' }
+    ]
+  },
+  {
+    text: 'Language',
+    items: [
+      { text: 'Classes', link: '/learn/classes' },
+      { text: 'Polymorphism', link: '/learn/polymorphism' },
+      { text: 'Overloading', link: '/learn/overloading' },
+      { text: 'Multiple inheritance', link: '/learn/multiple-inheritance' },
+      { text: 'Exception handling', link: '/learn/exceptions' },
+      { text: 'Extension methods', link: '/learn/extensions' },
+      { text: 'Serialization', link: '/learn/serialization' },
+      { text: 'Static methods', link: '/learn/static-methods' },
+      { text: 'Named arguments and defaults', link: '/learn/named-arguments' },
+      { text: 'Anonymous structs', link: '/learn/structs' },
+      { text: 'Enums', link: '/learn/enums' },
+      { text: 'String interpolation', link: '/learn/interpolation' },
+      { text: 'Lambdas', link: '/learn/lambdas' },
+      { text: 'Regular expressions', link: '/learn/regular-expressions' },
+      { text: 'Safe access', link: '/learn/safe-access' },
+      { text: 'Lazy error fallback', link: '/learn/error-fallback' },
+      { text: 'Conditional expressions', link: '/learn/conditional-expressions' },
+      { text: 'Operators', link: '/learn/operators' },
+      { text: 'Annotations and introspection', link: '/learn/annotations' }
+    ]
+  },
+  {
+    text: 'Build applications',
+    items: [
+      { text: 'Typed templates', link: '/learn/templates' },
+      { text: 'Embedded assets', link: '/learn/embedded-assets' },
+      { text: 'HTTP servers and routes', link: '/learn/http' },
+      { text: 'OpenAPI, Swagger, and OAuth', link: '/learn/api-documentation' },
+      { text: 'Typed SQL queries', link: '/learn/sql' },
+      { text: 'ORM models', link: '/learn/orm' },
+      { text: 'Suite-based tests', link: '/learn/testing' },
+      { text: 'External template reloads', link: '/learn/template-reload' },
+      { text: 'Program exit hook', link: '/learn/at-exit' }
+    ]
+  },
+  {
+    text: 'Go and tooling',
+    items: [
+      { text: 'Go compatibility', link: '/learn/packages' },
+      { text: 'Go and GPP interop', link: '/learn/interop' },
+      { text: 'Project CLI', link: '/learn/project-cli' },
+      { text: 'Formatter', link: '/learn/formatter' },
+      { text: 'Source documentation', link: '/learn/source-docs' },
+      { text: 'Language server', link: '/learn/language-server' }
+    ]
+  }
+]
+
+const librarySidebar = [
+  {
+    text: 'Built-in library',
+    items: [
+      { text: 'Overview', link: '/library' },
+      { text: 'Prelude (implicit)', link: '/library/prelude' },
+      { text: 'gpp/csv', link: '/library/csv' },
+      { text: 'gpp/cron', link: '/library/cron' },
+      { text: 'gpp/sql', link: '/library/sql' },
+      { text: 'gpp/orm', link: '/library/orm' },
+      {
+        text: 'gpp/http',
+        link: '/library/http',
+        items: [
+          { text: 'Markdown blog', link: '/library/http#markdown-blog' },
+          { text: 'OpenAPI and Swagger UI', link: '/library/http#openapi-and-swagger-ui' },
+          { text: 'OAuth and OIDC', link: '/library/http#oauth-and-oidc' }
+        ]
+      },
+      {
+        text: 'gpp/exp',
+        link: '/library/exp',
+        items: [
+          { text: 'cache', link: '/library/exp-cache' },
+          { text: 'http', link: '/library/exp-http' },
+          { text: 'queue', link: '/library/exp-queue' },
+          { text: 'workflow', link: '/library/exp-workflow' }
+        ]
+      },
+      {
+        text: 'gpp/encoding',
+        items: [
+          { text: 'Overview', link: '/library/encoding/' },
+          { text: 'JSON', link: '/library/encoding/json' },
+          { text: 'YAML', link: '/library/encoding/yaml' },
+          { text: 'GOB', link: '/library/encoding/gob' }
+        ]
+      },
+      { text: 'gpp/tpl', link: '/library/templates' },
+      { text: 'gpp/test', link: '/library/testing' }
+    ]
+  }
+]
+
+const examplesIndex = readFileSync(fileURLToPath(new URL('../build/examples/index.md', import.meta.url)), 'utf8')
+const exampleGroups = parseExampleGroups(examplesIndex)
+
+function parseExampleGroups(source: string) {
+  const result: { title: string; examples: { title: string; link: string }[] }[] = []
+  let current: { title: string; examples: { title: string; link: string }[] } | undefined
+
+  for (const line of source.split('\n')) {
+    if (line.startsWith('## ')) {
+      current = { title: line.slice(3), examples: [] }
+      result.push(current)
+      continue
+    }
+
+    const match = line.match(/^- \[(.+?)\]\((\/build\/examples\/[^)]+)\)/)
+    if (current && match) {
+      current.examples.push({ title: match[1].replaceAll('`', ''), link: match[2] })
+    }
+  }
+
+  return result
+}
+
+const buildSidebar = [
+  {
+    text: 'Build with GPP',
+    items: [
+      { text: 'Cookbook', link: '/build/' }
+    ]
+  },
+  {
+    text: 'More examples',
+    collapsed: true,
+    items: [
+      { text: 'All runnable examples', link: '/build/examples/' },
+      ...exampleGroups.map((group) => ({
+        text: group.title,
+        collapsed: true,
+        items: group.examples.map((example) => ({ text: example.title, link: example.link }))
+      }))
+    ]
+  }
+]
+
+const specificationsIndex = readFileSync(fileURLToPath(new URL('../reference/specifications.md', import.meta.url)), 'utf8')
+const referenceGroups = parseSpecificationGroups(specificationsIndex)
+const indexedSpecificationLinks = new Set(referenceGroups.flatMap((group) => group.specifications.map((specification) => specification.link)))
+const specificationsDirectory = fileURLToPath(new URL('../reference/specifications', import.meta.url))
+const additionalSpecifications = readdirSync(specificationsDirectory)
+  .filter((filename) => filename.endsWith('.md'))
+  .sort()
+  .map((filename) => {
+    const link = `/reference/specifications/${filename.replace(/\.md$/, '')}`
+    const source = readFileSync(fileURLToPath(new URL(`../reference/specifications/${filename}`, import.meta.url)), 'utf8')
+    const heading = source.match(/^#\s+(.+)$/m)?.[1] ?? filename.replace(/\.md$/, '')
+    const title = heading.replace(/^GPP\s+/, '').replace(/\s+Specification$/, '')
+    return { title, link }
+  })
+  .filter((specification) => !indexedSpecificationLinks.has(specification.link))
+
+function parseSpecificationGroups(source: string) {
+  const result: { title: string; specifications: { title: string; link: string }[] }[] = []
+  let current: { title: string; specifications: { title: string; link: string }[] } | undefined
+
+  for (const line of source.split('\n')) {
+    if (line.startsWith('## ')) {
+      current = { title: line.slice(3), specifications: [] }
+      result.push(current)
+      continue
+    }
+
+    const match = line.match(/^- \[(.+?)\]\((\.\/[^)]+)\)/)
+    if (current && match) {
+      const path = match[2].replace(/^\.\//, '').replace(/\.md$/, '')
+      current.specifications.push({ title: match[1], link: `/reference/${path}` })
+    }
+  }
+
+  return result
+}
+
+const referenceSidebar = [
+  {
+    text: 'Reference',
+    items: [
+      { text: 'Specifications', link: '/reference/specifications' },
+      { text: 'Compiler architecture', link: '/reference/compiler-architecture' }
+    ]
+  },
+  ...referenceGroups.map((group) => ({
+    text: group.title,
+    items: group.specifications.map((specification) => ({
+      text: specification.title,
+      link: specification.link
+    }))
+  })),
+  ...(additionalSpecifications.length > 0
+    ? [{
+        text: 'Additional specifications',
+        items: additionalSpecifications.map((specification) => ({
+          text: specification.title,
+          link: specification.link
+        }))
+      }]
+    : [])
+]
 
 export default defineConfig({
   lang: 'en-US',
@@ -8,8 +220,11 @@ export default defineConfig({
   description: siteDescription,
   base: '/',
   cleanUrls: true,
-  lastUpdated: true,
+  lastUpdated: false,
   ignoreDeadLinks: true,
+  markdown: {
+    languageAlias: { gpp: 'go' }
+  },
   head: [
     [
       'script',
@@ -47,168 +262,59 @@ export default defineConfig({
     ]
   },
   themeConfig: {
+    aside: false,
+    docFooter: {
+      prev: false,
+      next: false
+    },
     logo: {
       src: '/logo.png',
       alt: 'GPP logo'
     },
     siteTitle: false,
     nav: [
-      { text: 'Features', link: '/features/' },
-      { text: 'Guide', link: '/guide/getting-started' },
-      { text: 'Cookbook', link: '/cookbook/' },
-      { text: 'Examples', link: '/examples/' },
-      { text: 'Language', link: '/guide/language' },
-      { text: 'Standard library', link: '/guide/standard-library' },
-      { text: 'Tooling', link: '/guide/tooling' },
-      { text: 'Specifications', link: '/reference/specifications' },
-      { text: 'Changelog', link: 'https://github.com/telgatech/gpp/blob/main/CHANGELOG.md' },
-      { text: 'About', link: '/about' }
+      {
+        text: 'Learn',
+        link: '/learn/',
+        activeMatch: '^/learn/',
+        items: [
+          { text: 'Installation', link: '/learn/installation' },
+          { text: 'Feature guides', link: '/learn/guides' },
+          { text: 'Tooling', link: '/learn/tooling' }
+        ]
+      },
+      {
+        text: 'Build',
+        link: '/build/',
+        activeMatch: '^/build/',
+        items: [
+          { text: 'More examples', link: '/build/examples/' }
+        ]
+      },
+      { text: 'Library', link: '/library/' },
+      {
+        text: 'Reference',
+        link: '/reference/specifications',
+        activeMatch: '^/reference/',
+        items: [
+          { text: 'Specifications', link: '/reference/specifications' },
+          { text: 'Compiler architecture', link: '/reference/compiler-architecture' }
+        ]
+      },
+      {
+        text: 'More',
+        items: [
+          { text: 'Changelog', link: 'https://github.com/telgatech/gpp/blob/main/CHANGELOG.md' },
+          { text: 'About', link: '/about' }
+        ]
+      }
     ],
     sidebar: {
-      '/cookbook/': [
-        {
-          text: 'Cookbook',
-          items: [
-            { text: 'Build an app', link: '/cookbook/#build-an-app' },
-            { text: 'Start an HTTP app', link: '/cookbook/#start-an-http-app' },
-            { text: 'Build a CRUD JSON API', link: '/cookbook/#build-a-crud-json-api' },
-            { text: 'Add accounts', link: '/cookbook/#add-accounts-to-an-app' },
-            { text: 'Account settings routes', link: '/cookbook/#add-app-settings-to-the-account-page' },
-            { text: 'Add a Markdown blog', link: '/cookbook/#add-a-markdown-blog' },
-            { text: 'Go and GPP together', link: '/cookbook/#use-go-and-gpp-together' },
-            { text: 'Background work', link: '/cookbook/#add-background-work' },
-            { text: 'Send email notifications', link: '/cookbook/#send-email-notifications' },
-            { text: 'Durable background jobs', link: '/cookbook/#process-durable-background-jobs' },
-            { text: 'Order workflow', link: '/cookbook/#build-a-multi-step-order-workflow' },
-            { text: 'Scheduled work', link: '/cookbook/#run-scheduled-cleanup-or-reports' },
-            { text: 'Cache results', link: '/cookbook/#cache-expensive-results' },
-            { text: 'Language patterns', link: '/cookbook/#language-patterns' },
-            { text: 'Classes and construction', link: '/cookbook/#model-a-domain-with-classes' },
-            { text: 'Enums and state', link: '/cookbook/#represent-a-process-with-enums' },
-            { text: 'Transform collections', link: '/cookbook/#transform-collections' },
-            { text: 'Handle errors', link: '/cookbook/#handle-errors-where-you-can-recover' },
-            { text: 'Error fallbacks', link: '/cookbook/#provide-fallbacks-for-failed-operations' },
-            { text: 'Optional data', link: '/cookbook/#work-safely-with-optional-data' },
-            { text: 'Regular expressions', link: '/cookbook/#match-text-with-regular-expressions' },
-            { text: 'Generic code', link: '/cookbook/#write-reusable-generic-code' },
-            { text: 'Annotations and metadata', link: '/cookbook/#add-metadata-to-models-and-routes' }
-          ]
-        }
-      ],
-      '/features/': [
-        {
-          text: 'Core language changes',
-          items: [
-            { text: 'Classes', link: '/features/classes' },
-            { text: 'Polymorphism', link: '/features/polymorphism' },
-            { text: 'Overloading', link: '/features/overloading' },
-            { text: 'Multiple inheritance', link: '/features/multiple-inheritance' },
-            { text: 'Exception handling', link: '/features/exceptions' },
-            { text: 'Program exit hook', link: '/features/at-exit' },
-            { text: 'Extension methods', link: '/features/extensions' },
-            { text: 'Serialization', link: '/features/serialization' },
-            { text: 'Static methods', link: '/features/static-methods' },
-            { text: 'Named arguments and defaults', link: '/features/named-arguments' },
-            { text: 'Anonymous structs', link: '/features/structs' },
-            { text: 'Enums', link: '/features/enums' },
-            { text: 'String interpolation', link: '/features/interpolation' },
-            { text: 'Lambdas', link: '/features/lambdas' },
-            { text: 'Regular expressions', link: '/features/regular-expressions' },
-            { text: 'Safe access', link: '/features/safe-access' },
-            { text: 'Lazy error fallback', link: '/features/error-fallback' },
-            { text: 'Conditional expressions', link: '/features/conditional-expressions' },
-            { text: 'Operators', link: '/features/operators' },
-            { text: 'Annotations and introspection', link: '/features/annotations' }
-          ]
-        },
-        {
-          text: 'Application features',
-          items: [
-            { text: 'Typed templates', link: '/features/templates' },
-            { text: 'Embedded assets', link: '/features/embedded-assets' },
-            { text: 'HTTP servers and routes', link: '/features/http' },
-            { text: 'OpenAPI, Swagger, and OAuth', link: '/features/api-documentation' },
-            { text: 'Typed SQL queries', link: '/features/sql' },
-            { text: 'ORM models', link: '/features/orm' },
-            { text: 'Suite-based tests', link: '/features/testing' },
-            { text: 'External template reloads', link: '/features/template-reload' }
-          ]
-        },
-        {
-          text: 'Go workflow and tools',
-          items: [
-            { text: 'Go compatibility', link: '/features/packages' },
-            { text: 'Go and GPP interop', link: '/features/interop' },
-            { text: 'Project CLI', link: '/features/project-cli' },
-            { text: 'Formatter', link: '/features/formatter' },
-            { text: 'Source documentation', link: '/features/source-docs' },
-            { text: 'Language server', link: '/features/language-server' }
-          ]
-        }
-      ],
-      '/guide/standard-library': [
-        {
-          text: 'Built-in standard library',
-          items: [
-            { text: 'Overview', link: '/guide/standard-library' },
-            { text: 'Prelude (implicit)', link: '/guide/standard-library/prelude' },
-            { text: 'gpp/csv', link: '/guide/standard-library/csv' },
-            { text: 'gpp/cron', link: '/guide/standard-library/cron' },
-            { text: 'gpp/sql', link: '/guide/standard-library/sql' },
-            { text: 'gpp/orm', link: '/guide/standard-library/orm' },
-            {
-              text: 'gpp/http',
-              items: [
-                { text: 'Server, routes, and context', link: '/guide/standard-library/http' },
-                { text: 'Markdown blog', link: '/guide/standard-library/http#markdown-blog' },
-                { text: 'OpenAPI and Swagger UI', link: '/guide/standard-library/http#openapi-and-swagger-ui' },
-                { text: 'OAuth and OIDC', link: '/guide/standard-library/http#oauth-and-oidc' }
-              ]
-            },
-            {
-              text: 'gpp/exp',
-              link: '/guide/standard-library/exp',
-              items: [
-                { text: 'cache', link: '/guide/standard-library/exp-cache' },
-                { text: 'http', link: '/guide/standard-library/exp-http' },
-                { text: 'queue', link: '/guide/standard-library/exp-queue' },
-                { text: 'workflow', link: '/guide/standard-library/exp-workflow' }
-              ]
-            },
-            {
-              text: 'gpp/encoding',
-              items: [
-                { text: 'Overview', link: '/guide/standard-library/encoding/' },
-                { text: 'JSON', link: '/guide/standard-library/encoding/json' },
-                { text: 'YAML', link: '/guide/standard-library/encoding/yaml' },
-                { text: 'GOB', link: '/guide/standard-library/encoding/gob' }
-              ]
-            },
-            { text: 'gpp/tpl', link: '/guide/standard-library/templates' },
-            { text: 'gpp/test', link: '/guide/standard-library/testing' }
-          ]
-        }
-      ],
-      '/guide/': [
-        {
-          text: 'Start here',
-          items: [
-            { text: 'Getting started', link: '/guide/getting-started' },
-            { text: 'Language tour', link: '/guide/language' },
-            { text: 'Standard library', link: '/guide/standard-library' },
-            { text: 'Tooling', link: '/guide/tooling' }
-          ]
-        }
-      ],
-      '/reference/': [
-        {
-          text: 'Reference',
-          items: [
-            { text: 'Specifications', link: '/reference/specifications' },
-            { text: 'Compiler architecture', link: '/reference/compiler-architecture' }
-          ]
-        }
-      ]
+      '/library/': librarySidebar,
+      '/learn/': learnSidebar,
+      '/build/': buildSidebar,
+      '/build/examples/': buildSidebar,
+      '/reference/': referenceSidebar
     },
     outline: 'deep',
     socialLinks: [
@@ -224,9 +330,5 @@ export default defineConfig({
         }
       }
     },
-    footer: {
-      message: 'Built with <a href="https://vitepress.dev/">VitePress</a>',
-      copyright: 'Copyright © 2026 <a href="https://telga.in">Telga Technologies Pvt Ltd</a>'
-    }
   }
 })

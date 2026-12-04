@@ -118,7 +118,7 @@ arity, constraints, and assignments. Type-argument inference for
 constructor-style calls is deferred; `Box(Value: 42)` is not inferred as
 `Box[int]` in this version.
 
-The runnable showcase in [`examples/generics.gpp`](../examples/generics.gpp)
+The runnable showcase in [`examples/generics.gpp`](https://github.com/telgatech/gpp/blob/main/examples/generics.gpp)
 covers a generic stack, a map-backed class with a `comparable` key constraint,
 a two-parameter pair, generic free and static functions, and methods that use
 class parameters in fields, arguments, and results. Run it with
