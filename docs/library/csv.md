@@ -85,7 +85,8 @@ Class `init` constructors can also provide the row values. With headers enabled,
 `Parse` accepts options corresponding to Go's CSV reader:
 
 ```go
-rows := csv.Parse[Person](file,
+rows := csv.Parse[Person](
+    source: file,
     headers: true,
     delimiter: ';',
     comment: '#',

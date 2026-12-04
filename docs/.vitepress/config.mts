@@ -121,7 +121,7 @@ function parseExampleGroups(source: string) {
       continue
     }
 
-    const match = line.match(/^- \[(.+?)\]\((\/build\/examples\/[^)]+)\)/)
+    const match = line.match(/^- \[(.+?)\]\((\/build\/[^)]+)\)/)
     if (current && match) {
       current.examples.push({ title: match[1].replaceAll('`', ''), link: match[2] })
     }

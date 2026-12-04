@@ -84,6 +84,28 @@ const exampleTitles = new Map([
   ['workflow.gpp', 'Durable workflows'],
 ])
 
+const cookbookRecipeTopics = new Map([
+  ['http-server', 'Build an HTTP server'],
+  ['todo-application', 'Build a todo application'],
+  ['user-accounts', 'Add user accounts'],
+  ['markdown-blog', 'Add a Markdown blog'],
+  ['go-interop', 'Use Go and GPP together'],
+  ['durable-jobs', 'Process durable background jobs'],
+  ['workflow', 'Build a multi-step order workflow'],
+  ['scheduled-work', 'Run scheduled cleanup or reports'],
+  ['cache', 'Cache expensive results'],
+  ['classes', 'Model a domain with classes'],
+  ['enums', 'Represent a process with enums'],
+  ['collections', 'Transform collections'],
+  ['exceptions', 'Handle errors where you can recover'],
+  ['fallbacks', 'Provide fallbacks for failed operations'],
+  ['optional-data', 'Work safely with optional data'],
+  ['regular-expressions', 'Match text with regular expressions'],
+  ['generics', 'Write reusable generic code'],
+  ['metadata', 'Add metadata to models and routes'],
+  ['serialization', 'Serialize application data'],
+])
+
 function slug(value) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 }
@@ -110,6 +132,33 @@ async function writeExamplePage({ name, title, summary, command, files, notes = 
   }
   await writeFile(path.join(destinationDir, `${pageSlug}.md`), page)
   return { slug: pageSlug, title, summary }
+}
+
+async function writeCookbookTopicPage(topic, title) {
+  const page = [
+    '---',
+    `title: ${JSON.stringify(title)}`,
+    'sidebar: false',
+    'aside: false',
+    '---',
+    '',
+    '<script setup>',
+    "import Cookbook from '../.vitepress/theme/Cookbook.vue'",
+    '</script>',
+    '',
+    `<Cookbook initial-topic="${topic}" />`,
+    '',
+  ].join('\n')
+  await writeFile(path.join(root, 'docs', 'build', `${topic}.md`), page)
+}
+
+async function clearCookbookTopicPages() {
+  const buildDir = path.join(root, 'docs', 'build')
+  for (const name of await readdir(buildDir)) {
+    if (!name.endsWith('.md') || name === 'index.md') continue
+    const page = await readFile(path.join(buildDir, name), 'utf8')
+    if (page.includes('<Cookbook initial-topic=')) await rm(path.join(buildDir, name))
+  }
 }
 
 await rm(destinationDir, { recursive: true, force: true })
@@ -221,11 +270,14 @@ for (const section of sections) {
     if (!entry) throw new Error(`Example ${slug} is missing from the generated entries`)
     if (groupedSlugs.has(slug)) throw new Error(`Example ${slug} appears in multiple index sections`)
     groupedSlugs.add(slug)
-    index += `- [${entry.title}](/build/examples/${entry.slug}) — ${entry.summary}\n`
+    index += `- [${entry.title}](/build/${entry.slug}) — ${entry.summary}\n`
   }
 }
 const ungrouped = entries.filter((entry) => !groupedSlugs.has(entry.slug))
 if (ungrouped.length > 0) throw new Error(`Examples missing an index section: ${ungrouped.map((entry) => entry.slug).join(', ')}`)
+await clearCookbookTopicPages()
+for (const entry of entries) await writeCookbookTopicPage(entry.slug, entry.title)
+for (const [topic, title] of cookbookRecipeTopics) await writeCookbookTopicPage(topic, title)
 await writeFile(path.join(destinationDir, 'index.md'), index)
 
 console.log(`Generated ${entries.length} runnable example pages in docs/build/examples`)

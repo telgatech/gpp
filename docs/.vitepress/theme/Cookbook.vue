@@ -36,21 +36,21 @@ const groups = [
     title: 'Build an app',
     recipes: [
       {
-        id: 'http-app',
+        id: 'http-server',
         title: 'Build an HTTP server',
         description: 'A server with routes, templates, and lifecycle hooks.',
         command: 'gpp run examples/http.gpp',
         files: [{ name: 'examples/http.gpp', source: http }],
       },
       {
-        id: 'crud-api',
+        id: 'todo-application',
         title: 'Build a todo application',
         description: 'A server-rendered todo app with a JSON API, SQLite persistence, and scheduled cleanup.',
         command: 'gpp run examples/todo-app.gpp',
         files: [{ name: 'examples/todo-app.gpp', source: todoApp }],
       },
       {
-        id: 'accounts',
+        id: 'user-accounts',
         title: 'Add user accounts',
         description: 'Signup, verification, password recovery, sessions, email OTP, and authenticator TOTP.',
         command: 'GPP_ADMIN_EMAIL=you@example.com gpp run examples/accounts.gpp',
@@ -87,14 +87,6 @@ const groups = [
   {
     title: 'Add background work',
     recipes: [
-      {
-        id: 'email-notifications',
-        title: 'Send email notifications',
-        description: 'Use the Accounts _notify hook to connect notifications to your app.',
-        command: 'GPP_ADMIN_EMAIL=you@example.com gpp run examples/accounts.gpp',
-        experimental: true,
-        files: [{ name: 'examples/accounts.gpp', source: accounts }],
-      },
       {
         id: 'durable-jobs',
         title: 'Process durable background jobs',
@@ -205,13 +197,20 @@ const groups = [
   },
 ]
 
-const selectedId = ref('http-app')
-const selectedFileIndex = ref(0)
-const selectedExampleSlug = ref('')
-const selectedExampleComponent = shallowRef(null)
-const selectedExampleLoading = ref(false)
-const moreExampleGroups = parseExampleGroups(examplesIndex)
+const props = defineProps({
+  initialTopic: { type: String, default: '' },
+})
 const recipes = groups.flatMap(group => group.recipes.map(recipe => ({ ...recipe, group: group.title })))
+const initialExampleLoader = props.initialTopic
+  ? examplePageLoaders[`../../build/examples/${props.initialTopic}.md`]
+  : null
+const initialRecipe = recipes.find(recipe => recipe.id === props.initialTopic)
+const selectedId = ref(initialRecipe?.id ?? recipes[0]?.id ?? '')
+const selectedFileIndex = ref(0)
+const selectedExampleSlug = ref(initialExampleLoader ? props.initialTopic : '')
+const selectedExampleComponent = shallowRef(null)
+const selectedExampleLoading = ref(Boolean(initialExampleLoader))
+const moreExampleGroups = parseExampleGroups(examplesIndex)
 const selectedRecipe = computed(() => recipes.find(recipe => recipe.id === selectedId.value) ?? recipes[0])
 const selectedFile = computed(() => selectedRecipe.value.files[selectedFileIndex.value] ?? selectedRecipe.value.files[0])
 const highlightedSource = ref('')
@@ -230,6 +229,8 @@ function highlightSelectedFile() {
 }
 
 onMounted(async () => {
+  if (initialExampleLoader) loadExample(props.initialTopic)
+
   try {
     const { createHighlighter } = await import('shiki')
     highlighter = await createHighlighter({
@@ -248,19 +249,12 @@ watch(selectedId, () => {
   selectedFileIndex.value = 0
 })
 
-function selectRecipe(id) {
-  selectedExampleSlug.value = ''
-  selectedExampleComponent.value = null
-  selectedExampleLoading.value = false
-  selectedId.value = id
-}
-
-async function selectExample(example) {
-  selectedExampleSlug.value = example.slug
+async function loadExample(slug) {
+  selectedExampleSlug.value = slug
   selectedExampleComponent.value = null
   selectedExampleLoading.value = true
 
-  const loadPage = examplePageLoaders[`../../build/examples/${example.slug}.md`]
+  const loadPage = examplePageLoaders[`../../build/examples/${slug}.md`]
   if (!loadPage) {
     selectedExampleLoading.value = false
     return
@@ -268,13 +262,13 @@ async function selectExample(example) {
 
   try {
     const page = await loadPage()
-    if (selectedExampleSlug.value === example.slug) {
+    if (selectedExampleSlug.value === slug) {
       selectedExampleComponent.value = page.default
       selectedExampleLoading.value = false
     }
   } catch (error) {
-    console.error(`Could not load example ${example.slug}.`, error)
-    if (selectedExampleSlug.value === example.slug) selectedExampleLoading.value = false
+    console.error(`Could not load example ${slug}.`, error)
+    if (selectedExampleSlug.value === slug) selectedExampleLoading.value = false
   }
 }
 
@@ -289,7 +283,7 @@ function parseExampleGroups(source) {
       continue
     }
 
-    const match = line.match(/^- \[(.+?)\]\((\/build\/examples\/[^)]+)\)/)
+    const match = line.match(/^- \[(.+?)\]\((\/build\/[^)]+)\)/)
     if (current && match) {
       const slug = match[2].split('/').pop()
       if (slug === 'todo-app-gpp') continue
@@ -312,30 +306,29 @@ function parseExampleGroups(source) {
       <nav class="recipe-menu" aria-label="Cookbook recipes">
         <section v-for="group in groups" :key="group.title" class="recipe-group">
           <h2>{{ group.title }}</h2>
-          <button
+          <a
             v-for="recipe in group.recipes"
             :key="recipe.id"
-            type="button"
+            :href="`/build/${recipe.id}`"
             class="recipe-choice"
             :class="{ active: selectedId === recipe.id && !selectedExampleSlug }"
-            :aria-pressed="selectedId === recipe.id && !selectedExampleSlug"
-            @click="selectRecipe(recipe.id)"
+            :aria-current="selectedId === recipe.id && !selectedExampleSlug ? 'page' : undefined"
           >
             <span>{{ recipe.title }}</span>
-          </button>
+          </a>
         </section>
         <section class="recipe-group more-examples">
           <h2>More examples</h2>
           <div v-for="group in moreExampleGroups" :key="group.title" class="more-example-group">
             <h3>{{ group.title }}</h3>
-            <button
+            <a
               v-for="example in group.examples"
               :key="example.link"
+              :href="`/build/${example.slug}`"
               class="recipe-choice"
               :class="{ active: selectedExampleSlug === example.slug }"
-              :aria-pressed="selectedExampleSlug === example.slug"
-              @click="selectExample(example)"
-            >{{ example.title }}</button>
+              :aria-current="selectedExampleSlug === example.slug ? 'page' : undefined"
+            >{{ example.title }}</a>
           </div>
         </section>
       </nav>
