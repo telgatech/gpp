@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 const banner = 'https://gpp.telga.in/banner.png'
 const title = 'Write less. Do more.'
+const homeDescription = 'A superset of Go that helps you get more done and ship faster.'
 const siteDescription = 'A superset of Go with modern language features including classes, inheritance, generics, function overloading, named arguments, exceptions, extension methods, annotations, records, enums and more!'
 
 const learnSidebar = [
@@ -245,7 +246,7 @@ export default defineConfig({
     const pageTitle = relativePath ? (pageData.title ? `${pageData.title} | GPP` : title) : title
     const description = relativePath
       ? pageData.description || siteDescription
-      : 'The language you love. The freedom you want.'
+      : homeDescription
     const imageUrl = banner
 
     return [
@@ -255,14 +256,14 @@ export default defineConfig({
       ['meta', { property: 'og:description', content: description }],
       ['meta', { property: 'og:url', content: pageUrl }],
       ['meta', { property: 'og:image', content: imageUrl }],
-      ['meta', { property: 'og:image:alt', content: 'Go. Evolved. GPP' }],
+      ['meta', { property: 'og:image:alt', content: 'Write less. Do more. A superset of Go that helps you get more done and ship faster.' }],
       ['meta', { property: 'og:image:width', content: '1731' }],
       ['meta', { property: 'og:image:height', content: '909' }],
       ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
       ['meta', { name: 'twitter:title', content: pageTitle }],
       ['meta', { name: 'twitter:description', content: description }],
       ['meta', { name: 'twitter:image', content: imageUrl }],
-      ['meta', { name: 'twitter:image:alt', content: 'Go. Evolved. GPP' }]
+      ['meta', { name: 'twitter:image:alt', content: 'Write less. Do more. A superset of Go that helps you get more done and ship faster.' }]
     ]
   },
   themeConfig: {

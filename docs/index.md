@@ -1,8 +1,9 @@
 ---
 layout: home
+description: A superset of Go that helps you get more done and ship faster.
 
 hero:
-  text: Say hello to GPP
+  text: Write less. Do more.
   tagline: "A superset of Go that helps you get more done and ship faster."
   actions:
     - theme: brand
