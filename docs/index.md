@@ -1,10 +1,10 @@
 ---
 layout: home
-description: A superset of Go that helps you get more done and ship faster.
+description: A superset of Go that helps you get more done faster!
 
 hero:
   text: Write less. Do more.
-  tagline: "A superset of Go that helps you get more done and ship faster."
+  tagline: "A superset of Go that helps you get more done faster!"
   actions:
     - theme: brand
       text: Take a quick tour
