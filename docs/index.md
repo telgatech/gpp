@@ -2,8 +2,8 @@
 layout: home
 
 hero:
-  text: Write less. Do more.
-  tagline: "The language you love. The freedom you want."
+  text: Say hello to GPP
+  tagline: "A superset of Go that helps you get more done and ship faster."
   actions:
     - theme: brand
       text: Take a quick tour
