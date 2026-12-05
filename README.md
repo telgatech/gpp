@@ -8,11 +8,12 @@
   </p>
 </div>
 
-> **Notice:** GPP is an independent open source project and is not affiliated
-> with or endorsed by Google or the Go project.
+GPP is a playful nod to Go++, echoing how C++ grew from C. GPP is distributed
+under the [BSD 3-Clause License](LICENSE), the same license as Go. Bundled
+third-party components may have separate licenses; see their notices.
 
-
-GPP is a playful nod to Go++ echoing how C++ grew from C. GPP is distributed under the [BSD 3-Clause License](LICENSE), the same license as Go. Bundled third-party components may have separate licenses; see their notices.
+GPP is an independent open source project, not affiliated with or endorsed by
+Google or the Go project.
 
 ## What's implemented?
 
