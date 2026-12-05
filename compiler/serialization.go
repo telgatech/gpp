@@ -110,6 +110,9 @@ func generatedEncodingAlias(file *File) string {
 				name = name[slash+1:]
 			}
 		}
+		if imported.Path == "gpp/encoding" {
+			return name
+		}
 		used[name] = true
 	}
 	for suffix := 2; used[alias]; suffix++ {

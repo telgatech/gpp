@@ -1569,12 +1569,26 @@ func extensionFunctionTypeParameters(extension extensionMethod) string {
 }
 
 func emitExtension(out *strings.Builder, file *File, declaration *ExtendDecl, context constructorContext, interpolationName string) error {
+	chunks, err := emitExtensionChunks(file, declaration, context, interpolationName)
+	if err != nil {
+		return err
+	}
+	rendered, err := renderGeneratedGoChunks(chunks)
+	if err != nil {
+		return err
+	}
+	out.WriteString(rendered)
+	return nil
+}
+
+func emitExtensionChunks(file *File, declaration *ExtendDecl, context constructorContext, interpolationName string) ([]generatedGoChunk, error) {
 	sourcePath := sourceDirectivePath(file)
+	chunks := make([]generatedGoChunk, 0)
 	for _, target := range extensionTargetNames(declaration) {
 		target = normalizeExtensionTarget(target)
 		for _, method := range declaration.Methods {
 			if err := validateHookCallsFromExtension(&method, target, declaration.SourceFile, declaration.SourceLine, context); err != nil {
-				return err
+				return nil, err
 			}
 			extension := extensionMethod{
 				Target:            target,
@@ -1585,24 +1599,54 @@ func emitExtension(out *strings.Builder, file *File, declaration *ExtendDecl, co
 				SourceLine:        declaration.SourceLine,
 				Method:            method,
 			}
-			if err := emitExtensionMethod(out, extension, context, interpolationName); err != nil {
-				return fmt.Errorf("extension method %s for target %s: %w", method.Name, target, err)
+			methodChunks, err := emitExtensionMethodChunks(extension, context, interpolationName)
+			if err != nil {
+				return nil, fmt.Errorf("extension method %s for target %s: %w", method.Name, target, err)
 			}
+			chunks = append(chunks, methodChunks...)
 		}
 	}
-	return nil
+	return chunks, nil
 }
 
 func emitExtensionMethod(out *strings.Builder, extension extensionMethod, context constructorContext, interpolationName string) error {
-	if direct, handled, err := directExtensionMethodSource(extension, context); handled {
-		if err != nil {
-			return err
-		}
-		emitSourceDirective(out, extension.SourceFile, extension.SourceLine)
-		out.WriteString(direct)
-		out.WriteByte('\n')
-		return nil
+	chunks, err := emitExtensionMethodChunks(extension, context, interpolationName)
+	if err != nil {
+		return err
 	}
+	rendered, err := renderGeneratedGoChunks(chunks)
+	if err != nil {
+		return err
+	}
+	out.WriteString(rendered)
+	return nil
+}
+
+func emitExtensionMethodChunks(extension extensionMethod, context constructorContext, interpolationName string) ([]generatedGoChunk, error) {
+	if direct, handled, err := directExtensionMethodDecl(extension, context); handled {
+		if err != nil {
+			return nil, err
+		}
+		methodContext := context
+		methodContext.CurrentExtensionReceiver = extension.ReceiverType
+		methodContext.CurrentResultAST = extension.Method.ResultAST
+		methodContext.CurrentParameterTypes = parameterTypeMapFromNodes(extension.Method.ParameterAST)
+		methodContext.CurrentParameterAST = parameterTypeNodeMapFromNodes(extension.Method.ParameterAST)
+		return []generatedGoChunk{{
+			declaration: direct,
+			context:     &methodContext,
+			sourcePath:  extension.SourceFile,
+			sourceLine:  extension.SourceLine,
+		}}, nil
+	}
+	var source strings.Builder
+	if err := emitExtensionMethodSource(&source, extension, context, interpolationName); err != nil {
+		return nil, err
+	}
+	return []generatedGoChunk{generatedSourceChunk(source.String())}, nil
+}
+
+func emitExtensionMethodSource(out *strings.Builder, extension extensionMethod, context constructorContext, interpolationName string) error {
 	parameters, err := stripParameterDefaults(methodParametersSource(extension.Method))
 	if err != nil {
 		return err

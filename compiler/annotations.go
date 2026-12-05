@@ -2,6 +2,8 @@ package compiler
 
 import (
 	"fmt"
+	"go/ast"
+	"go/token"
 	"path"
 	"sort"
 	"strconv"
@@ -520,22 +522,30 @@ func annotationDescriptorReference(use AnnotationUse, declaration *AnnotationDec
 	return name
 }
 
-func emitAnnotationDescriptors(out *strings.Builder, file *File, context constructorContext) {
+func annotationDescriptorDeclarations(file *File, context constructorContext) []ast.Decl {
 	names := make([]string, 0, len(context.Annotations))
 	for name := range context.Annotations {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	declarations := make([]ast.Decl, 0, len(names))
 	for _, name := range names {
 		declaration := context.Annotations[name]
 		if declaration.SourceFile != "" && declaration.SourceFile != file.Name {
 			continue
 		}
-		fmt.Fprintf(out, "var GppAnnotation_%s = &GppAnnotationType{Name: %q, FullName: %q}\n", declaration.Name, declaration.Name, annotationFullName(declaration))
+		declarations = append(declarations, &ast.GenDecl{Tok: token.VAR, Specs: []ast.Spec{&ast.ValueSpec{
+			Names: []*ast.Ident{ast.NewIdent("GppAnnotation_" + declaration.Name)},
+			Values: []ast.Expr{&ast.UnaryExpr{Op: token.AND, X: &ast.CompositeLit{
+				Type: ast.NewIdent("GppAnnotationType"),
+				Elts: []ast.Expr{
+					&ast.KeyValueExpr{Key: ast.NewIdent("Name"), Value: &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(declaration.Name)}},
+					&ast.KeyValueExpr{Key: ast.NewIdent("FullName"), Value: &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(annotationFullName(declaration))}},
+				},
+			}}},
+		}}})
 	}
-	if len(context.Annotations) > 0 {
-		out.WriteByte('\n')
-	}
+	return declarations
 }
 
 func annotationScopeForFile(file *File, model *SemanticModel, modulePath string) (map[string]*AnnotationDecl, error) {

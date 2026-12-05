@@ -320,17 +320,28 @@ func emitFile(file *File, context constructorContext) ([]byte, error) {
 		}
 	}
 
-	body, err := emitDecls(file, context, interpolationName)
+	declarations, err := emitDeclChunks(file, context, interpolationName)
 	if err != nil {
 		return nil, err
 	}
-	selfSpecializations, err := emitStaticSelfSpecializations(context, interpolationName)
+	specializations, err := emitStaticSelfSpecializationChunks(context, interpolationName)
 	if err != nil {
 		return nil, err
 	}
-	body += selfSpecializations
-	embedImports, embedDefinitions := emitEmbedDeclarations(context.Embeds, body)
-	body = insertAfterImports(body, embedImports)
+	declarations = append(declarations, specializations...)
+	body, err := renderGeneratedGoChunks(declarations)
+	if err != nil {
+		return nil, err
+	}
+	embedImports, embedDefinitions, err := emitEmbedDeclarations(context.Embeds, body)
+	if err != nil {
+		return nil, err
+	}
+	embedImportSource, err := formatGoDeclarations(embedImports)
+	if err != nil {
+		return nil, err
+	}
+	body = insertAfterImports(body, embedImportSource)
 	templateImports, templateDefinitions, err := emitTemplateDeclarations(file, context, body)
 	if err != nil {
 		return nil, err
@@ -396,40 +407,51 @@ func emitFile(file *File, context constructorContext) ([]byte, error) {
 		)
 	}
 
-	declarationsPrefix := localRuntimeImports + embedDefinitions + templateDefinitions
+	runtimeChunks := make([]generatedGoChunk, 0, len(embedDefinitions)+4)
+	for _, declaration := range embedDefinitions {
+		runtimeChunks = append(runtimeChunks, generatedGoChunk{declaration: declaration})
+	}
+	if templateDefinitions != "" {
+		runtimeChunks = append(runtimeChunks, generatedSourceChunk(templateDefinitions))
+	}
 	if (fileHasTernary(file) || fileHasTernary(&File{Source: body})) &&
 		(context.Ternary == nil || !context.Ternary.RuntimeEmitted) {
-		declarationsPrefix += ternaryRuntimeDefinitions()
+		runtimeChunks = append(runtimeChunks, generatedGoChunk{declaration: ternaryRuntimeDeclaration()})
 		if context.Ternary != nil {
 			context.Ternary.RuntimeEmitted = true
 		}
 	}
 	if context.Exceptions != nil && !context.Exceptions.RuntimeEmitted {
-		declarationsPrefix += exceptionRuntimeSourceMarker + "\n" + exceptionRuntimeDefinitions()
+		runtimeChunks = append(runtimeChunks, generatedSourceChunk(exceptionRuntimeSourceMarker+"\n"+exceptionRuntimeDefinitions()))
 		context.Exceptions.RuntimeEmitted = true
 	}
 	if fileHasSafeAccess(file) {
-		declarationsPrefix += "func __gpp_safe[R any](isNil bool, access func() R) R {\n"
-		declarationsPrefix += "\tif isNil { var zero R; return zero }\n"
-		declarationsPrefix += "\treturn access()\n"
-		declarationsPrefix += "}\n\n"
+		runtimeChunks = append(runtimeChunks, generatedGoChunk{declaration: safeAccessRuntimeDeclaration()})
 	}
 	if context.Records != nil {
-		declarationsPrefix += context.Records.definitions()
+		runtimeChunks = append(runtimeChunks, generatedSourceChunk(context.Records.definitions()))
 	}
 	if context.Introspection != nil && (len(context.Introspection.Classes) > 0 || len(context.Annotations) > 0 || fileUsesIntrospection(file)) &&
 		!context.Introspection.RuntimeEmitted {
 		if context.IntrospectionRuntimeImport == "" {
-			declarationsPrefix += localRuntimeDefinitions
+			runtimeChunks = append(runtimeChunks, generatedSourceChunk(localRuntimeDefinitions))
 		} else {
-			declarationsPrefix += introspectionRuntimeAliases()
+			runtimeChunks = append(runtimeChunks, generatedSourceChunk(introspectionRuntimeAliases()))
 		}
 		context.Introspection.RuntimeEmitted = true
 	}
-	var annotationDescriptors strings.Builder
-	emitAnnotationDescriptors(&annotationDescriptors, file, context)
-	declarationsPrefix += annotationDescriptors.String()
-
+	annotationDescriptors := annotationDescriptorDeclarations(file, context)
+	for _, declaration := range annotationDescriptors {
+		runtimeChunks = append(runtimeChunks, generatedGoChunk{declaration: declaration})
+	}
+	if len(annotationDescriptors) > 0 {
+		runtimeChunks = append(runtimeChunks, generatedSourceChunk("\n"))
+	}
+	runtimeSource, err := renderGeneratedGoChunks(runtimeChunks)
+	if err != nil {
+		return nil, err
+	}
+	declarationsPrefix := localRuntimeImports + runtimeSource
 	out.WriteString(insertAfterImports(body, declarationsPrefix))
 
 	generated := out.String()
@@ -572,15 +594,44 @@ func fileHasTernary(file *File) bool {
 	return false
 }
 
-func ternaryRuntimeDefinitions() string {
-	return `func __gppTernary[T any](condition bool, whenTrue, whenFalse func() T) T {
-	if condition {
-		return whenTrue()
+func ternaryRuntimeDeclaration() ast.Decl {
+	return &ast.FuncDecl{
+		Name: ast.NewIdent("__gppTernary"),
+		Type: &ast.FuncType{
+			TypeParams: &ast.FieldList{List: []*ast.Field{{Names: []*ast.Ident{ast.NewIdent("T")}, Type: ast.NewIdent("any")}}},
+			Params: &ast.FieldList{List: []*ast.Field{
+				{Names: []*ast.Ident{ast.NewIdent("condition")}, Type: ast.NewIdent("bool")},
+				{Names: []*ast.Ident{ast.NewIdent("whenTrue")}, Type: &ast.FuncType{Params: &ast.FieldList{}, Results: &ast.FieldList{List: []*ast.Field{{Type: ast.NewIdent("T")}}}}},
+				{Names: []*ast.Ident{ast.NewIdent("whenFalse")}, Type: &ast.FuncType{Params: &ast.FieldList{}, Results: &ast.FieldList{List: []*ast.Field{{Type: ast.NewIdent("T")}}}}},
+			}},
+			Results: &ast.FieldList{List: []*ast.Field{{Type: ast.NewIdent("T")}}},
+		},
+		Body: &ast.BlockStmt{List: []ast.Stmt{
+			&ast.IfStmt{Cond: ast.NewIdent("condition"), Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{&ast.CallExpr{Fun: ast.NewIdent("whenTrue")}}}}}},
+			&ast.ReturnStmt{Results: []ast.Expr{&ast.CallExpr{Fun: ast.NewIdent("whenFalse")}}},
+		}},
 	}
-	return whenFalse()
 }
 
-`
+func safeAccessRuntimeDeclaration() ast.Decl {
+	return &ast.FuncDecl{
+		Name: ast.NewIdent("__gpp_safe"),
+		Type: &ast.FuncType{
+			TypeParams: &ast.FieldList{List: []*ast.Field{{Names: []*ast.Ident{ast.NewIdent("R")}, Type: ast.NewIdent("any")}}},
+			Params: &ast.FieldList{List: []*ast.Field{
+				{Names: []*ast.Ident{ast.NewIdent("isNil")}, Type: ast.NewIdent("bool")},
+				{Names: []*ast.Ident{ast.NewIdent("access")}, Type: &ast.FuncType{Params: &ast.FieldList{}, Results: &ast.FieldList{List: []*ast.Field{{Type: ast.NewIdent("R")}}}}},
+			}},
+			Results: &ast.FieldList{List: []*ast.Field{{Type: ast.NewIdent("R")}}},
+		},
+		Body: &ast.BlockStmt{List: []ast.Stmt{
+			&ast.IfStmt{Cond: ast.NewIdent("isNil"), Body: &ast.BlockStmt{List: []ast.Stmt{
+				&ast.DeclStmt{Decl: &ast.GenDecl{Tok: token.VAR, Specs: []ast.Spec{&ast.ValueSpec{Names: []*ast.Ident{ast.NewIdent("zero")}, Type: ast.NewIdent("R")}}}},
+				&ast.ReturnStmt{Results: []ast.Expr{ast.NewIdent("zero")}},
+			}}},
+			&ast.ReturnStmt{Results: []ast.Expr{&ast.CallExpr{Fun: ast.NewIdent("access")}}},
+		}},
+	}
 }
 
 func mapGeneratedSourceLocations(source []byte, generatedPath string) []byte {
@@ -614,9 +665,9 @@ func mapGeneratedSourceLocations(source []byte, generatedPath string) []byte {
 	return bytes.Join(lines, []byte("\n"))
 }
 
-func emitEmbedDeclarations(embeds []compiledEmbed, body string) (string, string) {
+func emitEmbedDeclarations(embeds []compiledEmbed, body string) ([]ast.Decl, []ast.Decl, error) {
 	if len(embeds) == 0 {
-		return "", ""
+		return nil, nil, nil
 	}
 	embedAlias := generatedImportAlias(body, "gppEmbed")
 	needsFS := false
@@ -631,33 +682,77 @@ func emitEmbedDeclarations(embeds []compiledEmbed, body string) (string, string)
 		fsAlias = generatedImportAlias(body, "gppFS")
 	}
 
-	var imports strings.Builder
-	imports.WriteString("import ")
-	if embedAlias == "embed" {
-		fmt.Fprintf(&imports, "%q", "embed")
-	} else {
-		fmt.Fprintf(&imports, "%s %q", embedAlias, "embed")
-	}
+	imports := []ast.Decl{generatedImportDecl(embedAlias, "embed")}
 	if needsFS {
-		imports.WriteString("\nimport ")
-		fmt.Fprintf(&imports, "%s %q", fsAlias, "io/fs")
+		imports = append(imports, generatedImportDecl(fsAlias, "io/fs"))
 	}
-	imports.WriteString("\n\n")
 
-	var definitions strings.Builder
-	fmt.Fprintf(&definitions, "var _ = %s.FS{}\n\n", embedAlias)
+	embedFSType := &ast.CompositeLit{Type: &ast.SelectorExpr{X: ast.NewIdent(embedAlias), Sel: ast.NewIdent("FS")}}
+	definitions := []ast.Decl{&ast.GenDecl{Tok: token.VAR, Specs: []ast.Spec{&ast.ValueSpec{Names: []*ast.Ident{ast.NewIdent("_")}, Values: []ast.Expr{embedFSType}}}}}
 	for _, embed := range embeds {
 		if !embed.Directory {
-			fmt.Fprintf(&definitions, "//go:embed %s\nvar %s []byte\n\n", embed.Path, embed.Name)
+			definitions = append(definitions, generatedEmbedVariable(embed.Path, embed.Name, &ast.ArrayType{Elt: ast.NewIdent("byte")}))
 			continue
 		}
 		internal := "__gppEmbed_" + embed.Name
-		fmt.Fprintf(&definitions, "//go:embed %s\nvar %s %s.FS\n\n", embed.Path, internal, embedAlias)
-		fmt.Fprintf(&definitions, "var %s %s.FS = func() %s.FS {\n", embed.Name, fsAlias, fsAlias)
-		fmt.Fprintf(&definitions, "\tresult, err := %s.Sub(%s, %q)\n", fsAlias, internal, embed.Path)
-		definitions.WriteString("\tif err != nil { panic(err) }\n\treturn result\n}()\n\n")
+		embedFSType := &ast.SelectorExpr{X: ast.NewIdent(embedAlias), Sel: ast.NewIdent("FS")}
+		definitions = append(definitions, generatedEmbedVariable(embed.Path, internal, embedFSType))
+		fsType := &ast.SelectorExpr{X: ast.NewIdent(fsAlias), Sel: ast.NewIdent("FS")}
+		function := &ast.FuncLit{
+			Type: &ast.FuncType{Params: &ast.FieldList{}, Results: &ast.FieldList{List: []*ast.Field{{Type: fsType}}}},
+			Body: &ast.BlockStmt{List: []ast.Stmt{
+				&ast.AssignStmt{
+					Lhs: []ast.Expr{ast.NewIdent("result"), ast.NewIdent("err")}, Tok: token.DEFINE,
+					Rhs: []ast.Expr{&ast.CallExpr{Fun: &ast.SelectorExpr{X: ast.NewIdent(fsAlias), Sel: ast.NewIdent("Sub")}, Args: []ast.Expr{ast.NewIdent(internal), &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(embed.Path)}}}},
+				},
+				&ast.IfStmt{Cond: &ast.BinaryExpr{X: ast.NewIdent("err"), Op: token.NEQ, Y: ast.NewIdent("nil")}, Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ExprStmt{X: &ast.CallExpr{Fun: ast.NewIdent("panic"), Args: []ast.Expr{ast.NewIdent("err")}}}}}},
+				&ast.ReturnStmt{Results: []ast.Expr{ast.NewIdent("result")}},
+			}},
+		}
+		definitions = append(definitions, &ast.GenDecl{Tok: token.VAR, Specs: []ast.Spec{&ast.ValueSpec{
+			Names: []*ast.Ident{ast.NewIdent(embed.Name)}, Type: fsType,
+			Values: []ast.Expr{&ast.CallExpr{Fun: function}},
+		}}})
 	}
-	return imports.String(), definitions.String()
+	return imports, definitions, nil
+}
+
+func generatedImportDecl(alias, importPath string) ast.Decl {
+	var name *ast.Ident
+	if alias != "" && alias != path.Base(importPath) {
+		name = ast.NewIdent(alias)
+	}
+	return &ast.GenDecl{Tok: token.IMPORT, Specs: []ast.Spec{&ast.ImportSpec{
+		Name: name,
+		Path: &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(importPath)},
+	}}}
+}
+
+func generatedEmbedVariable(pattern, name string, typeExpr ast.Expr) ast.Decl {
+	directive := &ast.CommentGroup{List: []*ast.Comment{{Slash: token.Pos(1), Text: "//go:embed " + pattern}}}
+	return &ast.GenDecl{
+		Doc:    directive,
+		Tok:    token.VAR,
+		TokPos: token.Pos(2),
+		Specs: []ast.Spec{&ast.ValueSpec{
+			Names: []*ast.Ident{ast.NewIdent(name)},
+			Type:  typeExpr,
+		}},
+	}
+}
+
+func formatGoDeclarations(declarations []ast.Decl) (string, error) {
+	var output strings.Builder
+	fileSet := token.NewFileSet()
+	positionFile := fileSet.AddFile("generated.go", fileSet.Base(), 2)
+	positionFile.SetLines([]int{0, 1})
+	for _, declaration := range declarations {
+		if err := format.Node(&output, fileSet, declaration); err != nil {
+			return "", err
+		}
+		output.WriteString("\n\n")
+	}
+	return output.String(), nil
 }
 
 func templateParameterInfos(template *TemplateDecl) ([]parameterInfo, error) {
@@ -1254,8 +1349,70 @@ func sourceDirectivePath(file *File) string {
 	return filepath.ToSlash(sourcePath)
 }
 
+type generatedGoChunk struct {
+	declaration ast.Decl
+	context     *constructorContext
+	source      string
+	sourcePath  string
+	sourceLine  int
+}
+
+func generatedSourceChunk(source string) generatedGoChunk {
+	return generatedGoChunk{source: source}
+}
+
+func generatedDeclarationChunk(declaration ast.Decl, file *File, line int, context *constructorContext) generatedGoChunk {
+	return generatedGoChunk{
+		declaration: declaration,
+		context:     context,
+		sourcePath:  sourceDirectivePath(file),
+		sourceLine:  line,
+	}
+}
+
+func renderGeneratedGoChunks(chunks []generatedGoChunk) (string, error) {
+	var output strings.Builder
+	for _, chunk := range chunks {
+		if chunk.sourcePath != "" && chunk.sourceLine > 0 {
+			emitSourceDirective(&output, chunk.sourcePath, chunk.sourceLine)
+		}
+		if chunk.declaration != nil {
+			if function, ok := chunk.declaration.(*ast.FuncDecl); ok && chunk.context != nil {
+				source, _, err := formatDirectFunctionNode(function, *chunk.context)
+				if err != nil {
+					return "", err
+				}
+				output.WriteString(source)
+			} else {
+				source, err := formatGoDeclarations([]ast.Decl{chunk.declaration})
+				if err != nil {
+					return "", err
+				}
+				output.WriteString(source)
+			}
+		} else {
+			output.WriteString(chunk.source)
+		}
+		if output.Len() > 0 && !strings.HasSuffix(output.String(), "\n") {
+			output.WriteByte('\n')
+		}
+	}
+	return output.String(), nil
+}
+
+// emitDecls is a source adapter retained for emitter-focused callers. The
+// compiler's file path uses emitDeclChunks and keeps structured declarations
+// as AST nodes until file composition.
 func emitDecls(file *File, context constructorContext, interpolationName string) (string, error) {
-	var out strings.Builder
+	chunks, err := emitDeclChunks(file, context, interpolationName)
+	if err != nil {
+		return "", err
+	}
+	return renderGeneratedGoChunks(chunks)
+}
+
+func emitDeclChunks(file *File, context constructorContext, interpolationName string) ([]generatedGoChunk, error) {
+	chunks := make([]generatedGoChunk, 0, len(file.Decls))
 	enumErrorAlias, _ := enumErrorImport(file)
 	enumJSONAlias, _ := enumJSONImport(file)
 	enumDriverAlias, _ := enumDriverImport(file)
@@ -1263,99 +1420,221 @@ func emitDecls(file *File, context constructorContext, interpolationName string)
 	for _, decl := range file.Decls {
 		switch d := decl.(type) {
 		case *EnumDecl:
-			emitSourceDirective(&out, sourceDirectivePath(file), d.SourceLine)
-			emitEnum(&out, d, enumErrorAlias, enumJSONAlias, enumDriverAlias)
+			declarations, err := emitEnumDecls(d, enumErrorAlias, enumJSONAlias, enumDriverAlias)
+			if err != nil {
+				return nil, err
+			}
+			for _, declaration := range declarations {
+				chunks = append(chunks, generatedDeclarationChunk(declaration, file, d.SourceLine, nil))
+			}
 
 		case *MixedDecl:
-			if structured, ok, err := emitStructuredMixedFunctions(file, d, context, interpolationName); err != nil {
-				return "", err
+			if structured, ok, err := emitStructuredMixedFunctionChunks(file, d, context, interpolationName); err != nil {
+				return nil, err
 			} else if ok {
-				out.WriteString(structured)
+				chunks = append(chunks, structured...)
 				continue
 			}
-			if structured, ok, err := emitStructuredMixedGoDecls(file, d, context, interpolationName); err != nil {
-				return "", err
+			if structured, ok, err := emitStructuredMixedFunctions(file, d, context, interpolationName); err != nil {
+				return nil, err
 			} else if ok {
-				out.WriteString(structured)
+				chunks = append(chunks, generatedSourceChunk(structured))
+				continue
+			}
+			if structured, ok, err := emitStructuredMixedGoDeclChunks(file, d, context, interpolationName); err != nil {
+				return nil, err
+			} else if ok {
+				chunks = append(chunks, structured...)
 				continue
 			}
 			span := d.SourceSpan
 			if span.Line <= 0 || span.Column <= 0 {
 				span = Span{Line: d.SourceLine, Column: 1}
 			}
-			return "", diagnosticAt(d.SourceFile, span, fmt.Errorf("declaration has no structured AST representation"))
+			return nil, diagnosticAt(d.SourceFile, span, fmt.Errorf("declaration has no structured AST representation"))
 
 		case *FunctionDecl:
 			if err := validateHookCallsFromFunction(d, context); err != nil {
-				return "", err
+				return nil, err
 			}
-			code, err := transformTopLevelDeclSource(d, context, interpolationName)
+			// Keep directly lowered functions as Go AST nodes until this output
+			// boundary. Functions that need the source-based compatibility passes
+			// continue through transformTopLevelDeclSource below.
+			if !(d.Name == "main" && file.Package == "main" && context.AtExit) {
+				declaration, handled, err := directFunctionDecl(d, context)
+				if err != nil {
+					return nil, err
+				}
+				if handled {
+					annotationRegistration, err := annotatedFunctionRegistrationSource(d, context)
+					if err != nil {
+						return nil, err
+					}
+					functionContext := context
+					functionContext.CurrentParameterTypes = parameterTypeMapFromNodes(d.Method.ParameterAST)
+					functionContext.CurrentParameterAST = parameterTypeNodeMapFromNodes(d.Method.ParameterAST)
+					functionContext.CurrentResultAST = d.Method.ResultAST
+					configureSourcePositions(&functionContext, d.Method)
+					chunks = append(chunks, generatedDeclarationChunk(declaration, file, d.SourceLine, &functionContext))
+					if annotationRegistration != "" {
+						chunks = append(chunks, generatedSourceChunk(annotationRegistration))
+					}
+					continue
+				}
+			}
+			code, err := transformTopLevelDeclSourceFallback(d, context, interpolationName)
 			if err != nil {
-				return "", err
+				return nil, err
 			}
 			if d.Name == "main" && file.Package == "main" && context.AtExit {
 				code, err = injectAtExitDefer(code)
 				if err != nil {
-					return "", err
+					return nil, err
 				}
 			}
 			annotationRegistration, err := annotatedFunctionRegistrationSource(d, context)
 			if err != nil {
-				return "", err
+				return nil, err
 			}
-			emitSourceDirective(&out, sourceDirectivePath(file), d.SourceLine)
-			out.WriteString(code)
 			if !strings.HasSuffix(code, "\n") {
-				out.WriteByte('\n')
+				code += "\n"
 			}
-			out.WriteString(annotationRegistration)
+			chunks = append(chunks, generatedGoChunk{source: code + annotationRegistration, sourcePath: sourceDirectivePath(file), sourceLine: d.SourceLine})
 
 		case *GoDecl:
-			structured, err := emitStructuredGoDecls(file, d, context, interpolationName)
+			structured, err := emitStructuredGoDeclChunks(file, d, context, interpolationName)
 			if err != nil {
-				return "", err
+				return nil, err
 			}
-			out.WriteString(structured)
+			chunks = append(chunks, structured...)
 
 		case *ValueDecl:
-			if direct, handled, err := directValueDeclSource(d, context); handled {
+			if direct, handled, err := directValueDeclNode(d, context); handled {
 				if err != nil {
-					return "", err
+					return nil, err
 				}
-				emitSourceDirective(&out, sourceDirectivePath(file), d.SourceLine)
-				out.WriteString(direct)
-				if !strings.HasSuffix(direct, "\n") {
-					out.WriteByte('\n')
-				}
+				chunks = append(chunks, generatedDeclarationChunk(direct, file, d.SourceLine, nil))
 				continue
 			}
 			source, err := valueDeclASTSource(d)
 			if err != nil {
-				return "", err
+				return nil, err
 			}
 			code, err := transformGoDeclSource(source, context, interpolationName)
 			if err != nil {
-				return "", err
+				return nil, err
 			}
-			emitSourceDirective(&out, sourceDirectivePath(file), d.SourceLine)
-			out.WriteString(code)
-			if !strings.HasSuffix(code, "\n") {
-				out.WriteByte('\n')
-			}
+			chunks = append(chunks, generatedGoChunk{source: code, sourcePath: sourceDirectivePath(file), sourceLine: d.SourceLine})
 
 		case *ClassDecl:
-			if err := emitClass(&out, file, d, context, interpolationName); err != nil {
-				return "", err
+			var source strings.Builder
+			if err := emitClass(&source, file, d, context, interpolationName); err != nil {
+				return nil, err
 			}
+			chunks = append(chunks, generatedSourceChunk(source.String()))
 
 		case *ExtendDecl:
-			if err := emitExtension(&out, file, d, context, interpolationName); err != nil {
-				return "", err
+			structured, err := emitExtensionChunks(file, d, context, interpolationName)
+			if err != nil {
+				return nil, err
 			}
+			chunks = append(chunks, structured...)
 		}
 	}
 
-	return out.String(), nil
+	return chunks, nil
+}
+
+func emitStructuredMixedFunctionChunks(file *File, declaration *MixedDecl, context constructorContext, interpolationName string) ([]generatedGoChunk, bool, error) {
+	if file == nil || declaration == nil || declaration.Owner != file || len(declaration.Functions) == 0 || len(declaration.GoASTDecls) == 0 || declaration.GoASTFileSet == nil {
+		return nil, false, nil
+	}
+	type item struct {
+		line     int
+		order    int
+		function *FunctionDecl
+		goDecl   ast.Decl
+	}
+	items := make([]item, 0, len(declaration.Functions)+len(declaration.GoASTDecls))
+	order := 0
+	for _, function := range declaration.Functions {
+		if function == nil {
+			continue
+		}
+		items = append(items, item{line: function.SourceLine, order: order, function: function})
+		order++
+	}
+	for _, node := range declaration.GoASTDecls {
+		if node == nil {
+			continue
+		}
+		if _, isFunction := node.(*ast.FuncDecl); isFunction {
+			continue
+		}
+		line := declaration.SourceLine
+		if position := declaration.GoASTFileSet.Position(node.Pos()); position.IsValid() && position.Line > 1 {
+			line += position.Line - 2
+		}
+		items = append(items, item{line: line, order: order, goDecl: node})
+		order++
+	}
+	if len(items) == 0 {
+		return nil, false, nil
+	}
+	sort.SliceStable(items, func(left, right int) bool {
+		if items[left].line != items[right].line {
+			return items[left].line < items[right].line
+		}
+		return items[left].order < items[right].order
+	})
+	chunks := make([]generatedGoChunk, 0, len(items))
+	for _, current := range items {
+		if current.function != nil {
+			function := current.function
+			if !(function.Name == "main" && file.Package == "main" && context.AtExit) {
+				node, handled, err := directFunctionDecl(function, context)
+				if err != nil {
+					return nil, false, err
+				}
+				if handled {
+					functionContext := context
+					functionContext.CurrentParameterTypes = parameterTypeMapFromNodes(function.Method.ParameterAST)
+					functionContext.CurrentParameterAST = parameterTypeNodeMapFromNodes(function.Method.ParameterAST)
+					functionContext.CurrentResultAST = function.Method.ResultAST
+					configureSourcePositions(&functionContext, function.Method)
+					chunks = append(chunks, generatedDeclarationChunk(node, file, function.SourceLine, &functionContext))
+					registration, err := annotatedFunctionRegistrationSource(function, context)
+					if err != nil {
+						return nil, false, err
+					}
+					if registration != "" {
+						chunks = append(chunks, generatedSourceChunk(registration))
+					}
+					continue
+				}
+			}
+			code, err := transformTopLevelDeclSource(function, context, interpolationName)
+			if err != nil {
+				return nil, false, err
+			}
+			chunks = append(chunks, generatedGoChunk{source: code, sourcePath: sourceDirectivePath(file), sourceLine: function.SourceLine})
+			continue
+		}
+		if goASTNodeNeedsLowering(current.goDecl, declaration.AnnotationPlacements, context) {
+			var source strings.Builder
+			if err := format.Node(&source, declaration.GoASTFileSet, current.goDecl); err != nil {
+				return nil, false, err
+			}
+			code, err := transformGoDeclSource(source.String(), context, interpolationName)
+			if err != nil {
+				return nil, false, err
+			}
+			chunks = append(chunks, generatedGoChunk{source: code, sourcePath: sourceDirectivePath(file), sourceLine: current.line})
+			continue
+		}
+		chunks = append(chunks, generatedDeclarationChunk(current.goDecl, file, current.line, nil))
+	}
+	return chunks, true, nil
 }
 
 // emitStructuredGoDecls emits ordinary Go declarations from their parsed
@@ -1363,41 +1642,46 @@ func emitDecls(file *File, context constructorContext, interpolationName string)
 // owning File.Source buffer is only needed for lossless diagnostics and source
 // mapping, not to recover executable declaration text during emission.
 func emitStructuredGoDecls(file *File, declaration *GoDecl, context constructorContext, interpolationName string) (string, error) {
+	chunks, err := emitStructuredGoDeclChunks(file, declaration, context, interpolationName)
+	if err != nil {
+		return "", err
+	}
+	return renderGeneratedGoChunks(chunks)
+}
+
+func emitStructuredGoDeclChunks(file *File, declaration *GoDecl, context constructorContext, interpolationName string) ([]generatedGoChunk, error) {
 	if declaration == nil || len(declaration.Declarations) == 0 {
-		return "", nil
+		return nil, nil
 	}
 	fileSet := declaration.FileSet
 	if fileSet == nil {
 		fileSet = token.NewFileSet()
 	}
-	var output strings.Builder
+	chunks := make([]generatedGoChunk, 0, len(declaration.Declarations))
 	for _, node := range declaration.Declarations {
 		if node == nil {
 			continue
-		}
-		var source strings.Builder
-		if err := format.Node(&source, fileSet, node); err != nil {
-			return "", err
-		}
-		code := source.String()
-		if goDeclNeedsLowering(declaration, node, context) {
-			transformed, err := transformGoDeclSource(code, context, interpolationName)
-			if err != nil {
-				return "", err
-			}
-			code = transformed
 		}
 		line := declaration.SourceLine
 		if position := fileSet.Position(node.Pos()); position.IsValid() && position.Line > 1 {
 			line += position.Line - 2
 		}
-		emitSourceDirective(&output, sourceDirectivePath(file), line)
-		output.WriteString(code)
-		if !strings.HasSuffix(code, "\n") {
-			output.WriteByte('\n')
+		if goDeclNeedsLowering(declaration, node, context) {
+			var source strings.Builder
+			if err := format.Node(&source, fileSet, node); err != nil {
+				return nil, err
+			}
+			code := source.String()
+			transformed, err := transformGoDeclSource(code, context, interpolationName)
+			if err != nil {
+				return nil, err
+			}
+			chunks = append(chunks, generatedGoChunk{source: transformed, sourcePath: sourceDirectivePath(file), sourceLine: line})
+			continue
 		}
+		chunks = append(chunks, generatedDeclarationChunk(node, file, line, nil))
 	}
-	return output.String(), nil
+	return chunks, nil
 }
 
 // emitStructuredMixedGoDecls handles compatibility declarations whose Go
@@ -1405,37 +1689,43 @@ func emitStructuredGoDecls(file *File, declaration *GoDecl, context constructorC
 // avoids recovering the declaration from File.Source merely because the
 // parser retained a MixedDecl container for annotation/trivia compatibility.
 func emitStructuredMixedGoDecls(file *File, declaration *MixedDecl, context constructorContext, interpolationName string) (string, bool, error) {
+	chunks, handled, err := emitStructuredMixedGoDeclChunks(file, declaration, context, interpolationName)
+	if err != nil || !handled {
+		return "", handled, err
+	}
+	rendered, err := renderGeneratedGoChunks(chunks)
+	return rendered, true, err
+}
+
+func emitStructuredMixedGoDeclChunks(file *File, declaration *MixedDecl, context constructorContext, interpolationName string) ([]generatedGoChunk, bool, error) {
 	if declaration == nil || len(declaration.Functions) > 0 || len(declaration.GoASTDecls) == 0 {
-		return "", false, nil
+		return nil, false, nil
 	}
 	fileSet := declaration.GoASTFileSet
 	if fileSet == nil {
 		fileSet = token.NewFileSet()
 	}
-	var output strings.Builder
+	chunks := make([]generatedGoChunk, 0, len(declaration.GoASTDecls))
 	for _, node := range declaration.GoASTDecls {
 		if node == nil {
 			continue
 		}
-		var source strings.Builder
-		if err := format.Node(&source, fileSet, node); err != nil {
-			return "", false, err
-		}
-		code := source.String()
 		if goASTNodeNeedsLowering(node, declaration.AnnotationPlacements, context) {
+			var source strings.Builder
+			if err := format.Node(&source, fileSet, node); err != nil {
+				return nil, false, err
+			}
+			code := source.String()
 			transformed, err := transformGoDeclSource(code, context, interpolationName)
 			if err != nil {
-				return "", false, err
+				return nil, false, err
 			}
-			code = transformed
+			chunks = append(chunks, generatedGoChunk{source: transformed, sourcePath: sourceDirectivePath(file), sourceLine: declaration.SourceLine})
+			continue
 		}
-		emitSourceDirective(&output, sourceDirectivePath(file), declaration.SourceLine)
-		output.WriteString(code)
-		if !strings.HasSuffix(code, "\n") {
-			output.WriteByte('\n')
-		}
+		chunks = append(chunks, generatedDeclarationChunk(node, file, declaration.SourceLine, nil))
 	}
-	return output.String(), true, nil
+	return chunks, true, nil
 }
 
 // goDeclNeedsLowering keeps ordinary Go declarations on their existing Go AST
@@ -1759,6 +2049,10 @@ func transformTopLevelDeclSource(function *FunctionDecl, context constructorCont
 	if direct, handled, err := directFunctionSource(function, context); handled {
 		return direct, err
 	}
+	return transformTopLevelDeclSourceFallback(function, context, interpolationName)
+}
+
+func transformTopLevelDeclSourceFallback(function *FunctionDecl, context constructorContext, interpolationName string) (string, error) {
 	source := functionSource(function)
 	if err := prepareRecordContextForFunction(function, context); err != nil {
 		return "", err
@@ -1875,6 +2169,54 @@ func transformTopLevelDeclSource(function *FunctionDecl, context constructorCont
 	return transformExceptionABIBoundaries(code, context)
 }
 
+func classStructDeclaration(class *ClassDecl, context constructorContext) (*ast.GenDecl, bool, error) {
+	if class == nil {
+		return nil, false, nil
+	}
+	typeParameters, err := directTypeParameterFields(class.TypeParamsAST)
+	if err != nil {
+		return nil, false, err
+	}
+	fields := make([]*ast.Field, 0, len(class.ParentAST)+len(class.Fields)+2)
+	for _, parent := range class.ParentAST {
+		parentType, err := goTypeExpr(parent)
+		if err != nil {
+			return nil, false, nil
+		}
+		fields = append(fields, &ast.Field{Type: parentType})
+	}
+	for _, field := range class.Fields {
+		fieldType := field.TypeAST
+		if fieldType == nil {
+			return nil, false, nil
+		}
+		transformed, ok := transformPolymorphicTypeNode(fieldType, context)
+		if !ok || transformed == nil {
+			return nil, false, nil
+		}
+		fieldTypeExpr, err := goTypeExpr(transformed)
+		if err != nil {
+			return nil, false, nil
+		}
+		fieldNode := &ast.Field{Names: []*ast.Ident{ast.NewIdent(generatedMemberName(field.Name))}, Type: fieldTypeExpr}
+		if tag := strings.Trim(strings.TrimSpace(serializationFieldTag(field.Annotations)), "`"); tag != "" {
+			fieldNode.Tag = &ast.BasicLit{Kind: token.STRING, Value: "`" + tag + "`"}
+		}
+		fields = append(fields, fieldNode)
+	}
+	if context.Introspection != nil && context.Introspection.Enabled {
+		fields = append(fields,
+			&ast.Field{Names: []*ast.Ident{ast.NewIdent("GppDynamicClass")}, Type: &ast.StarExpr{X: ast.NewIdent("GppClass")}, Tag: &ast.BasicLit{Kind: token.STRING, Value: "`json:\"-\" yaml:\"-\"`"}},
+			&ast.Field{Names: []*ast.Ident{ast.NewIdent("GppDynamicObject")}, Type: ast.NewIdent("any"), Tag: &ast.BasicLit{Kind: token.STRING, Value: "`json:\"-\" yaml:\"-\"`"}},
+		)
+	}
+	return &ast.GenDecl{Tok: token.TYPE, Specs: []ast.Spec{&ast.TypeSpec{
+		Name:       ast.NewIdent(class.Name),
+		TypeParams: typeParameters,
+		Type:       &ast.StructType{Fields: &ast.FieldList{List: fields}},
+	}}}, true, nil
+}
+
 func emitClass(out *strings.Builder, file *File, class *ClassDecl, context constructorContext, interpolationName string) error {
 	classes := classesForClass(context, class)
 	for index := range class.Methods {
@@ -1885,35 +2227,44 @@ func emitClass(out *strings.Builder, file *File, class *ClassDecl, context const
 	}
 	sourcePath := sourceDirectivePath(file)
 	emitSourceDirective(out, sourcePath, class.SourceLine)
-	classTypeParams, err := goTypeParameterNodesSource(class.TypeParamsAST)
+	classStruct, handled, err := classStructDeclaration(class, context)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "type %s%s struct {\n", class.Name, classTypeParams)
-
-	for _, parent := range classParentTypeSources(class) {
-		fmt.Fprintf(out, "\t%s\n", parent)
-	}
-
-	for _, field := range class.Fields {
-		fieldType := transformPolymorphicType(fieldTypeSource(field), context)
-		fmt.Fprintf(
-			out,
-			"\t%s %s%s\n",
-			generatedMemberName(field.Name),
-			fieldType,
-			serializationFieldTag(field.Annotations),
-		)
-	}
-	if context.Introspection != nil && context.Introspection.Enabled {
-		out.WriteString("\tGppDynamicClass *GppClass `json:\"-\" yaml:\"-\"`\n")
-		out.WriteString("\tGppDynamicObject any `json:\"-\" yaml:\"-\"`\n")
-	}
-
-	out.WriteString("}\n\n")
-	if len(class.TypeParamsAST) == 0 {
-		if err := emitGeneratedGobSupport(out, class, context); err != nil {
+	if handled {
+		if err := format.Node(out, token.NewFileSet(), classStruct); err != nil {
 			return err
+		}
+		out.WriteString("\n\n")
+	} else {
+		classTypeParams, err := goTypeParameterNodesSource(class.TypeParamsAST)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "type %s%s struct {\n", class.Name, classTypeParams)
+		for _, parent := range classParentTypeSources(class) {
+			fmt.Fprintf(out, "\t%s\n", parent)
+		}
+		for _, field := range class.Fields {
+			fieldType := transformPolymorphicType(fieldTypeSource(field), context)
+			fmt.Fprintf(out, "\t%s %s%s\n", generatedMemberName(field.Name), fieldType, serializationFieldTag(field.Annotations))
+		}
+		if context.Introspection != nil && context.Introspection.Enabled {
+			out.WriteString("\tGppDynamicClass *GppClass `json:\"-\" yaml:\"-\"`\n")
+			out.WriteString("\tGppDynamicObject any `json:\"-\" yaml:\"-\"`\n")
+		}
+		out.WriteString("}\n\n")
+	}
+	if len(class.TypeParamsAST) == 0 {
+		gobDeclarations, err := emitGeneratedGobSupport(class, context)
+		if err != nil {
+			return err
+		}
+		for _, declaration := range gobDeclarations {
+			if err := format.Node(out, token.NewFileSet(), declaration); err != nil {
+				return err
+			}
+			out.WriteString("\n\n")
 		}
 	}
 
@@ -1956,7 +2307,11 @@ func emitClass(out *strings.Builder, file *File, class *ClassDecl, context const
 			if len(class.TypeParamsAST) != 0 {
 				continue
 			}
-			emitDefaultObjectMethod(out, class, method, context)
+			declaration := defaultObjectMethodDecl(class, method, context)
+			if err := format.Node(out, token.NewFileSet(), declaration); err != nil {
+				return err
+			}
+			out.WriteString("\n\n")
 			continue
 		}
 		if method.InheritedFromGeneric {
@@ -1979,11 +2334,15 @@ func emitClass(out *strings.Builder, file *File, class *ClassDecl, context const
 		methodName := methodOutputName(method)
 		exceptionContext := contextForMethod(context, class, method.Name)
 		exceptionContext.CurrentResultAST = methodResultTypeNode(method)
-		if direct, handled, err := directMethodSource(class, method, exceptionContext); handled {
+		if direct, handled, err := directMethodDecl(class, method, exceptionContext); handled {
 			if err != nil {
 				return err
 			}
-			out.WriteString(direct)
+			code, _, err := formatDirectFunctionNode(direct, directMethodContext(class, method, exceptionContext))
+			if err != nil {
+				return err
+			}
+			out.WriteString(code)
 			out.WriteByte('\n')
 			continue
 		}
@@ -2509,15 +2868,22 @@ func typeParameterNames(parameters []TypeParameterNode) string {
 	return "[" + strings.Join(names, ", ") + "]"
 }
 
-func emitDefaultObjectMethod(out *strings.Builder, class *ClassDecl, method Method, context constructorContext) {
+func defaultObjectMethodDecl(class *ClassDecl, method Method, context constructorContext) *ast.FuncDecl {
 	pretty := method.Name == "Dump"
-	formatter := "__gppFormatObject"
+	var formatter ast.Expr = ast.NewIdent("__gppFormatObject")
 	if context.IntrospectionRuntimeImport != "" {
-		formatter = "gppRuntime.FormatObject"
+		formatter = &ast.SelectorExpr{X: ast.NewIdent("gppRuntime"), Sel: ast.NewIdent("FormatObject")}
 	}
-	fmt.Fprintf(out, "func (this %s) %s() string {\n", class.Name+typeParameterNames(class.TypeParamsAST), method.Name)
-	fmt.Fprintf(out, "\treturn %s(Gpp%sClass, this, %t)\n", formatter, class.Name, pretty)
-	out.WriteString("}\n\n")
+	return &ast.FuncDecl{
+		Recv: &ast.FieldList{List: []*ast.Field{{Names: []*ast.Ident{ast.NewIdent("this")}, Type: ast.NewIdent(class.Name)}}},
+		Name: ast.NewIdent(method.Name),
+		Type: &ast.FuncType{Params: &ast.FieldList{}, Results: &ast.FieldList{List: []*ast.Field{{Type: ast.NewIdent("string")}}}},
+		Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{&ast.CallExpr{Fun: formatter, Args: []ast.Expr{
+			ast.NewIdent("Gpp" + class.Name + "Class"),
+			ast.NewIdent("this"),
+			&ast.Ident{Name: strconv.FormatBool(pretty)},
+		}}}}}},
+	}
 }
 
 // genericInheritedParentForMethod identifies the direct generic parent whose
@@ -2658,6 +3024,141 @@ func parameterSignatureKeyFromSource(params string) string {
 }
 
 func emitInheritedMethod(out *strings.Builder, class *ClassDecl, parentName string, method Method, context constructorContext) error {
+	declaration, handled, err := inheritedMethodDecl(class, parentName, method, context)
+	if err != nil {
+		return err
+	}
+	if handled {
+		if err := format.Node(out, token.NewFileSet(), declaration); err != nil {
+			return err
+		}
+		out.WriteString("\n\n")
+		return nil
+	}
+	return emitInheritedMethodSource(out, class, parentName, method, context)
+}
+
+func inheritedMethodDecl(class *ClassDecl, parentName string, method Method, context constructorContext) (*ast.FuncDecl, bool, error) {
+	if class == nil || len(method.ParameterAST) == 0 && method.Owner == nil {
+		return nil, false, nil
+	}
+	classes := classesForClass(context, class)
+	typeParameters := append([]TypeParameterNode(nil), method.TypeParamsAST...)
+	for index := range typeParameters {
+		typeParameters[index].Constraint = qualifyInheritedTypeNode(typeParameters[index].Constraint, method, parentName, classes, context)
+	}
+	parameterNodes := append([]ParameterNode(nil), method.ParameterAST...)
+	arguments := make([]ast.Expr, 0, len(parameterNodes))
+	variadic := false
+	for index := range parameterNodes {
+		parameter := &parameterNodes[index]
+		parameter.Type = qualifyInheritedTypeNode(parameter.Type, method, parentName, classes, context)
+		if parameter.Name == "" {
+			parameter.Name = fmt.Sprintf("arg%d", index)
+		}
+		arguments = append(arguments, ast.NewIdent(parameter.Name))
+		if _, isVariadic := parameter.Type.(*VariadicType); isVariadic && index == len(parameterNodes)-1 {
+			variadic = true
+		}
+	}
+	resultType := qualifyInheritedTypeNode(methodResultTypeNode(method), method, parentName, classes, context)
+	resultFields := append([]ParameterNode(nil), method.ResultFieldsAST...)
+	for index := range resultFields {
+		resultFields[index].Type = qualifyInheritedTypeNode(resultFields[index].Type, method, parentName, classes, context)
+	}
+
+	parameterFields, err := directParameterFields(parameterNodes, context)
+	if err != nil {
+		return nil, false, nil
+	}
+	resultFieldsAST, err := directResultFields(resultType, resultFields, context, true)
+	if err != nil {
+		return nil, false, nil
+	}
+	typeParameterFields, err := directTypeParameterFields(typeParameters)
+	if err != nil {
+		return nil, false, nil
+	}
+
+	receiverArguments := make([]ast.Expr, 0, len(class.TypeParamsAST))
+	for _, parameter := range class.TypeParamsAST {
+		receiverArguments = append(receiverArguments, ast.NewIdent(parameter.Name))
+	}
+	var receiverType ast.Expr = ast.NewIdent(class.Name)
+	if len(receiverArguments) == 1 {
+		receiverType = &ast.IndexExpr{X: receiverType, Index: receiverArguments[0]}
+	} else if len(receiverArguments) > 1 {
+		receiverType = &ast.IndexListExpr{X: receiverType, Indices: receiverArguments}
+	}
+	fieldName := classParentFieldName(parentName)
+	parentReceiver := &ast.SelectorExpr{X: ast.NewIdent("this"), Sel: ast.NewIdent(fieldName)}
+	parentMethod := ast.Expr(&ast.SelectorExpr{X: parentReceiver, Sel: ast.NewIdent(methodOutputName(method))})
+	if len(typeParameters) == 1 {
+		parentMethod = &ast.IndexExpr{X: parentMethod, Index: ast.NewIdent(typeParameters[0].Name)}
+	} else if len(typeParameters) > 1 {
+		indices := make([]ast.Expr, 0, len(typeParameters))
+		for _, parameter := range typeParameters {
+			indices = append(indices, ast.NewIdent(parameter.Name))
+		}
+		parentMethod = &ast.IndexListExpr{X: parentMethod, Indices: indices}
+	}
+	call := &ast.CallExpr{Fun: parentMethod, Args: arguments}
+	if variadic {
+		call.Ellipsis = token.Pos(1)
+	}
+	body := []ast.Stmt{
+		&ast.IfStmt{
+			Cond: &ast.BinaryExpr{X: &ast.SelectorExpr{X: ast.NewIdent("this"), Sel: ast.NewIdent("GppDynamicObject")}, Op: token.EQL, Y: ast.NewIdent("nil")},
+			Body: &ast.BlockStmt{List: []ast.Stmt{&ast.AssignStmt{
+				Lhs: []ast.Expr{&ast.SelectorExpr{X: ast.NewIdent("this"), Sel: ast.NewIdent("GppDynamicObject")}},
+				Tok: token.ASSIGN,
+				Rhs: []ast.Expr{ast.NewIdent("this")},
+			}}},
+		},
+		&ast.AssignStmt{
+			Lhs: []ast.Expr{&ast.SelectorExpr{X: parentReceiver, Sel: ast.NewIdent("GppDynamicObject")}},
+			Tok: token.ASSIGN,
+			Rhs: []ast.Expr{&ast.SelectorExpr{X: ast.NewIdent("this"), Sel: ast.NewIdent("GppDynamicObject")}},
+		},
+	}
+	if resultFieldsAST != nil && len(resultFieldsAST.List) > 0 {
+		body = append(body, &ast.ReturnStmt{Results: []ast.Expr{call}})
+	} else {
+		body = append(body, &ast.ExprStmt{X: call})
+	}
+	declaration := &ast.FuncDecl{
+		Recv: &ast.FieldList{List: []*ast.Field{{Names: []*ast.Ident{ast.NewIdent("this")}, Type: &ast.StarExpr{X: receiverType}}}},
+		Name: ast.NewIdent(methodOutputName(method)),
+		Type: &ast.FuncType{
+			TypeParams: typeParameterFields,
+			Params:     &ast.FieldList{List: parameterFields},
+			Results:    resultFieldsAST,
+		},
+		Body: &ast.BlockStmt{List: body},
+	}
+	return declaration, true, nil
+}
+
+func qualifyInheritedTypeNode(typeNode TypeNode, method Method, parentName string, classes map[string]*ClassDecl, context constructorContext) TypeNode {
+	if typeNode == nil {
+		return nil
+	}
+	if method.Owner != nil {
+		qualifiers := make([]string, 0)
+		for qualifier, packageName := range context.ImportedPackageNames {
+			if qualifier != "" && qualifier != "_" && packageName == method.Owner.Package {
+				qualifiers = append(qualifiers, qualifier)
+			}
+		}
+		sort.Strings(qualifiers)
+		if len(qualifiers) > 0 {
+			return qualifyImportedTypeNode(typeNode, qualifiers[0]+".", classes, context.ImportedPackageTypes)
+		}
+	}
+	return qualifyImportedTypeNode(typeNode, parentName, classes, context.ImportedTypes)
+}
+
+func emitInheritedMethodSource(out *strings.Builder, class *ClassDecl, parentName string, method Method, context constructorContext) error {
 	typeParameters := append([]TypeParameterNode(nil), method.TypeParamsAST...)
 	for index := range typeParameters {
 		if typeParameters[index].Constraint == nil {
@@ -2998,15 +3499,34 @@ func methodSourceLine(method Method, class *ClassDecl) int {
 }
 
 func emitStaticMethod(out *strings.Builder, sourcePath string, class *ClassDecl, method Method, context constructorContext, interpolationName string) error {
-	if direct, handled, err := directStaticMethodSource(class, method, context); handled {
-		if err != nil {
-			return err
-		}
-		emitSourceDirective(out, sourcePath, methodSourceLine(method, class))
-		out.WriteString(direct)
-		out.WriteByte('\n')
-		return nil
+	chunks, err := emitStaticMethodChunks(sourcePath, class, method, context, interpolationName)
+	if err != nil {
+		return err
 	}
+	rendered, err := renderGeneratedGoChunks(chunks)
+	if err != nil {
+		return err
+	}
+	out.WriteString(rendered)
+	return nil
+}
+
+func emitStaticMethodChunks(sourcePath string, class *ClassDecl, method Method, context constructorContext, interpolationName string) ([]generatedGoChunk, error) {
+	if direct, handled, err := directStaticMethodDecl(class, method, context); handled {
+		if err != nil {
+			return nil, err
+		}
+		methodContext := directStaticMethodContext(method, context)
+		return []generatedGoChunk{generatedDeclarationChunk(direct, class.Owner, methodSourceLine(method, class), &methodContext)}, nil
+	}
+	var source strings.Builder
+	if err := emitStaticMethodFallback(&source, sourcePath, class, method, context, interpolationName); err != nil {
+		return nil, err
+	}
+	return []generatedGoChunk{generatedSourceChunk(source.String())}, nil
+}
+
+func emitStaticMethodFallback(out *strings.Builder, sourcePath string, class *ClassDecl, method Method, context constructorContext, interpolationName string) error {
 	context.CurrentParameterTypes = parameterTypeMapFromNodes(method.ParameterAST)
 	body, err := transformMethodInterpolation(method, interpolationName)
 	if err != nil {

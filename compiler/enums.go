@@ -381,79 +381,276 @@ func enumResultTypes(result string) []string {
 	return parts
 }
 
-// emitEnum lowers an enum to a named Go scalar type, exported constants, and
-// the small amount of metadata needed by the GPP enum selectors.
-func emitEnum(out *strings.Builder, enum *EnumDecl, errorAlias, jsonAlias, driverAlias string) {
-	backingType := enumBackingType(enum)
-	fmt.Fprintf(out, "type %s %s\n\n", enum.Name, backingType)
-	fmt.Fprintln(out, "const (")
-	for _, member := range enum.Members {
-		fmt.Fprintf(out, "\t%s %s = %s\n", enumMemberName(enum, member), enum.Name, enumMemberValueSource(member))
+// emitEnumDecls lowers an enum directly to Go declarations. Enum members have
+// already been parsed into expression nodes, so generation does not rebuild
+// their declarations as source text.
+func emitEnumDecls(enum *EnumDecl, errorAlias, jsonAlias, driverAlias string) ([]ast.Decl, error) {
+	if enum == nil || enum.BackingTypeAST == nil {
+		return nil, fmt.Errorf("enum is missing its backing type")
 	}
-	fmt.Fprint(out, ")\n\n")
-
-	fmt.Fprintf(out, "type %s struct { Name string; Value %s }\n\n", enumMetaTypeName(enum), backingType)
-	for _, member := range enum.Members {
-		fmt.Fprintf(out, "var %s = %s{Name: %q, Value: %s}\n", enumMemberMetaName(enum, member), enumMetaTypeName(enum), member.Name, enumMemberValueSource(member))
+	backing, err := goTypeExpr(enum.BackingTypeAST)
+	if err != nil {
+		return nil, err
 	}
-	fmt.Fprintf(out, "var %s = []%s{\n", enumValuesName(enum), enumMetaTypeName(enum))
-	for _, member := range enum.Members {
-		fmt.Fprintf(out, "\t%s,\n", enumMemberMetaName(enum, member))
+	memberValues := make([]ast.Expr, len(enum.Members))
+	for index, member := range enum.Members {
+		if member.ValueAST == nil {
+			return nil, fmt.Errorf("enum %s member %s is missing its value AST", enum.Name, member.Name)
+		}
+		memberValues[index], err = goExprNode(member.ValueAST)
+		if err != nil {
+			return nil, fmt.Errorf("enum %s member %s: %w", enum.Name, member.Name, err)
+		}
 	}
-	fmt.Fprint(out, "}\n\n")
 
-	fmt.Fprintf(out, "func %s(value %s) (%s, error) {\n", enumFromName(enum), backingType, enum.Name)
-	fmt.Fprintln(out, "\tswitch value {")
-	for _, member := range enum.Members {
-		fmt.Fprintf(out, "\tcase %s:\n\t\treturn %s, nil\n", enumMemberValueSource(member), enumMemberName(enum, member))
+	enumType := enumIdent(enum.Name)
+	metaType := enumIdent(enumMetaTypeName(enum))
+	decls := []ast.Decl{
+		&ast.GenDecl{Tok: token.TYPE, Specs: []ast.Spec{&ast.TypeSpec{Name: enumType, Type: backing}}},
 	}
-	fmt.Fprintf(out, "\tdefault:\n\t\tvar zero %s\n\t\treturn zero, %s.New(%q)\n", enum.Name, errorAlias, "invalid "+enum.Name+" value")
-	fmt.Fprint(out, "\t}\n}\n\n")
-
-	fmt.Fprintf(out, "func GppEnum_%sName(value %s) string {\n", enum.Name, enum.Name)
-	fmt.Fprintln(out, "\tswitch value {")
-	for _, member := range enum.Members {
-		fmt.Fprintf(out, "\tcase %s:\n\t\treturn %q\n", enumMemberName(enum, member), member.Name)
+	constSpecs := make([]ast.Spec, 0, len(enum.Members))
+	for index, member := range enum.Members {
+		constSpecs = append(constSpecs, &ast.ValueSpec{
+			Names:  []*ast.Ident{enumIdent(enumMemberName(enum, member))},
+			Type:   enumIdent(enum.Name),
+			Values: []ast.Expr{memberValues[index]},
+		})
 	}
-	fmt.Fprint(out, "\tdefault:\n\t\treturn \"\"\n\t}\n}\n\n")
+	metaStruct := &ast.StructType{Fields: &ast.FieldList{List: []*ast.Field{
+		{Names: []*ast.Ident{enumIdent("Name")}, Type: enumIdent("string")},
+		{Names: []*ast.Ident{enumIdent("Value")}, Type: backing},
+	}}}
+	decls = append(decls,
+		&ast.GenDecl{Tok: token.CONST, Lparen: token.Pos(1), Specs: constSpecs, Rparen: token.Pos(1)},
+		&ast.GenDecl{Tok: token.TYPE, Specs: []ast.Spec{&ast.TypeSpec{Name: metaType, Type: metaStruct}}},
+	)
 
-	fmt.Fprintf(out, "func GppEnum_%sValue(value %s) %s { return %s }\n\n", enum.Name, enum.Name, backingType, backingType+"(value)")
+	metaSpecs := make([]ast.Spec, 0, len(enum.Members))
+	metaValues := make([]ast.Expr, 0, len(enum.Members))
+	for index, member := range enum.Members {
+		metaName := enumIdent(enumMemberMetaName(enum, member))
+		metaSpecs = append(metaSpecs, &ast.ValueSpec{
+			Names: []*ast.Ident{metaName},
+			Values: []ast.Expr{&ast.CompositeLit{
+				Type: metaType,
+				Elts: []ast.Expr{
+					&ast.KeyValueExpr{Key: enumIdent("Name"), Value: enumString(member.Name)},
+					&ast.KeyValueExpr{Key: enumIdent("Value"), Value: memberValues[index]},
+				},
+			}},
+		})
+		metaValues = append(metaValues, enumIdent(enumMemberMetaName(enum, member)))
+	}
+	decls = append(decls,
+		&ast.GenDecl{Tok: token.VAR, Specs: metaSpecs},
+		&ast.GenDecl{Tok: token.VAR, Specs: []ast.Spec{&ast.ValueSpec{
+			Names: []*ast.Ident{enumIdent(enumValuesName(enum))},
+			Values: []ast.Expr{&ast.CompositeLit{
+				Type: &ast.ArrayType{Elt: metaType},
+				Elts: metaValues,
+			}},
+		}}},
+	)
 
-	fmt.Fprintf(out, "func (value %s) MarshalJSON() ([]byte, error) {\n", enum.Name)
-	fmt.Fprintf(out, "\tif _, err := %s(%s(value)); err != nil { return nil, err }\n", enumFromName(enum), backingType)
-	fmt.Fprintf(out, "\treturn %s.Marshal(%s(value))\n}\n\n", jsonAlias, backingType)
-	fmt.Fprintf(out, "func (value *%s) UnmarshalJSON(data []byte) error {\n", enum.Name)
-	fmt.Fprintf(out, "\tvar raw %s\n", backingType)
-	fmt.Fprintf(out, "\tif err := %s.Unmarshal(data, &raw); err != nil { return err }\n", jsonAlias)
-	fmt.Fprintf(out, "\tconverted, err := %s(raw)\n\tif err != nil { return err }\n\t*value = converted\n\treturn nil\n}\n\n", enumFromName(enum))
-	fmt.Fprintf(out, "func (value %s) GobEncode() ([]byte, error) { return value.MarshalJSON() }\n", enum.Name)
-	fmt.Fprintf(out, "func (value *%s) GobDecode(data []byte) error { return value.UnmarshalJSON(data) }\n\n", enum.Name)
+	fromCases := make([]ast.Stmt, 0, len(enum.Members)+1)
+	nameCases := make([]ast.Stmt, 0, len(enum.Members)+1)
+	for index, member := range enum.Members {
+		fromCases = append(fromCases, &ast.CaseClause{
+			List: []ast.Expr{memberValues[index]},
+			Body: []ast.Stmt{enumReturn(enumIdent(enumMemberName(enum, member)), enumIdent("nil"))},
+		})
+		nameCases = append(nameCases, &ast.CaseClause{
+			List: []ast.Expr{enumIdent(enumMemberName(enum, member))},
+			Body: []ast.Stmt{enumReturn(enumString(member.Name))},
+		})
+	}
+	fromCases = append(fromCases, &ast.CaseClause{Body: []ast.Stmt{
+		&ast.DeclStmt{Decl: &ast.GenDecl{Tok: token.VAR, Specs: []ast.Spec{&ast.ValueSpec{Names: []*ast.Ident{enumIdent("zero")}, Type: enumIdent(enum.Name)}}}},
+		enumReturn(enumIdent("zero"), enumError(errorAlias, "invalid "+enum.Name+" value")),
+	}})
+	nameCases = append(nameCases, &ast.CaseClause{Body: []ast.Stmt{enumReturn(enumString(""))}})
+	decls = append(decls,
+		enumFunction(enumFromName(enum), nil,
+			[]*ast.Field{{Names: []*ast.Ident{enumIdent("value")}, Type: backing}},
+			[]*ast.Field{{Type: enumType}, {Type: enumIdent("error")}},
+			[]ast.Stmt{&ast.SwitchStmt{Tag: enumIdent("value"), Body: &ast.BlockStmt{List: fromCases}}}),
+		enumFunction("GppEnum_"+enum.Name+"Name", nil,
+			[]*ast.Field{{Names: []*ast.Ident{enumIdent("value")}, Type: enumType}},
+			[]*ast.Field{{Type: enumIdent("string")}},
+			[]ast.Stmt{&ast.SwitchStmt{Tag: enumIdent("value"), Body: &ast.BlockStmt{List: nameCases}}}),
+		enumFunction("GppEnum_"+enum.Name+"Value", nil,
+			[]*ast.Field{{Names: []*ast.Ident{enumIdent("value")}, Type: enumType}},
+			[]*ast.Field{{Type: backing}},
+			[]ast.Stmt{enumReturn(enumCall(backing, enumIdent("value")))}),
+	)
 
-	fmt.Fprintf(out, "func (value %s) Value() (%s.Value, error) {\n", enum.Name, driverAlias)
-	fmt.Fprintf(out, "\tif _, err := %s(%s(value)); err != nil { return nil, err }\n", enumFromName(enum), backingType)
-	if backingType == "string" {
-		fmt.Fprintf(out, "\treturn %s(value), nil\n}\n\n", backingType)
-	} else if strings.HasPrefix(backingType, "u") || backingType == "uint" {
-		fmt.Fprintf(out, "\traw := %s(value)\n\tif uint64(raw) > uint64(1<<63-1) { return nil, %s.New(%q) }\n\treturn int64(raw), nil\n}\n\n", backingType, errorAlias, "enum "+enum.Name+" value exceeds SQL integer range")
+	marshalBody := append(enumValidation(enum, backing), enumReturn(enumCall(enumSelector(enumIdent(jsonAlias), "Marshal"), enumCall(backing, enumIdent("value")))))
+	decls = append(decls,
+		enumFunction("MarshalJSON", enumValueReceiver(enum.Name), nil,
+			[]*ast.Field{{Type: &ast.ArrayType{Elt: enumIdent("byte")}}, {Type: enumIdent("error")}},
+			marshalBody),
+		enumFunction("UnmarshalJSON", enumPointerReceiver(enum.Name),
+			[]*ast.Field{{Names: []*ast.Ident{enumIdent("data")}, Type: &ast.ArrayType{Elt: enumIdent("byte")}}},
+			[]*ast.Field{{Type: enumIdent("error")}}, enumUnmarshalBody(enum, backing, jsonAlias)),
+		enumFunction("GobEncode", enumValueReceiver(enum.Name), nil,
+			[]*ast.Field{{Type: &ast.ArrayType{Elt: enumIdent("byte")}}, {Type: enumIdent("error")}},
+			[]ast.Stmt{enumReturn(enumCall(enumSelector(enumIdent("value"), "MarshalJSON")))}),
+		enumFunction("GobDecode", enumPointerReceiver(enum.Name),
+			[]*ast.Field{{Names: []*ast.Ident{enumIdent("data")}, Type: &ast.ArrayType{Elt: enumIdent("byte")}}},
+			[]*ast.Field{{Type: enumIdent("error")}},
+			[]ast.Stmt{enumReturn(enumCall(enumSelector(enumIdent("value"), "UnmarshalJSON"), enumIdent("data")))}),
+	)
+
+	decls = append(decls,
+		enumFunction("Value", enumValueReceiver(enum.Name), nil,
+			[]*ast.Field{{Type: enumSelector(enumIdent(driverAlias), "Value")}, {Type: enumIdent("error")}},
+			enumSQLValueBody(enum, backing, errorAlias)),
+		enumFunction("Scan", enumPointerReceiver(enum.Name),
+			[]*ast.Field{{Names: []*ast.Ident{enumIdent("src")}, Type: enumIdent("any")}},
+			[]*ast.Field{{Type: enumIdent("error")}}, enumScanBody(enum, backing, errorAlias)),
+	)
+	return decls, nil
+}
+
+func enumIdent(name string) *ast.Ident { return ast.NewIdent(name) }
+
+func enumString(value string) ast.Expr {
+	return &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(value)}
+}
+
+func enumSelector(expression ast.Expr, name string) *ast.SelectorExpr {
+	return &ast.SelectorExpr{X: expression, Sel: enumIdent(name)}
+}
+
+func enumCall(function ast.Expr, arguments ...ast.Expr) *ast.CallExpr {
+	return &ast.CallExpr{Fun: function, Args: arguments}
+}
+
+func enumReturn(values ...ast.Expr) *ast.ReturnStmt { return &ast.ReturnStmt{Results: values} }
+
+func enumFunction(name string, receiver *ast.Field, parameters, results []*ast.Field, body []ast.Stmt) *ast.FuncDecl {
+	function := &ast.FuncDecl{
+		Name: enumIdent(name),
+		Type: &ast.FuncType{
+			Params:  &ast.FieldList{List: parameters},
+			Results: &ast.FieldList{List: results},
+		},
+		Body: &ast.BlockStmt{List: body},
+	}
+	if receiver != nil {
+		function.Recv = &ast.FieldList{List: []*ast.Field{receiver}}
+	}
+	return function
+}
+
+func enumValueReceiver(typeName string) *ast.Field {
+	return &ast.Field{Names: []*ast.Ident{enumIdent("value")}, Type: enumIdent(typeName)}
+}
+
+func enumPointerReceiver(typeName string) *ast.Field {
+	return &ast.Field{Names: []*ast.Ident{enumIdent("value")}, Type: &ast.StarExpr{X: enumIdent(typeName)}}
+}
+
+func enumError(alias, message string) ast.Expr {
+	return enumCall(enumSelector(enumIdent(alias), "New"), enumString(message))
+}
+
+func enumValidation(enum *EnumDecl, backing ast.Expr) []ast.Stmt {
+	return []ast.Stmt{&ast.IfStmt{
+		Init: &ast.AssignStmt{
+			Lhs: []ast.Expr{enumIdent("_"), enumIdent("err")},
+			Tok: token.DEFINE,
+			Rhs: []ast.Expr{enumCall(enumIdent(enumFromName(enum)), enumCall(backing, enumIdent("value")))},
+		},
+		Cond: &ast.BinaryExpr{X: enumIdent("err"), Op: token.NEQ, Y: enumIdent("nil")},
+		Body: &ast.BlockStmt{List: []ast.Stmt{enumReturn(enumIdent("nil"), enumIdent("err"))}},
+	}}
+}
+
+func enumUnmarshalBody(enum *EnumDecl, backing ast.Expr, jsonAlias string) []ast.Stmt {
+	return []ast.Stmt{
+		&ast.DeclStmt{Decl: &ast.GenDecl{Tok: token.VAR, Specs: []ast.Spec{&ast.ValueSpec{Names: []*ast.Ident{enumIdent("raw")}, Type: backing}}}},
+		&ast.IfStmt{
+			Init: &ast.AssignStmt{
+				Lhs: []ast.Expr{enumIdent("err")}, Tok: token.DEFINE,
+				Rhs: []ast.Expr{enumCall(enumSelector(enumIdent(jsonAlias), "Unmarshal"), enumIdent("data"), &ast.UnaryExpr{Op: token.AND, X: enumIdent("raw")})},
+			},
+			Cond: &ast.BinaryExpr{X: enumIdent("err"), Op: token.NEQ, Y: enumIdent("nil")},
+			Body: &ast.BlockStmt{List: []ast.Stmt{enumReturn(enumIdent("err"))}},
+		},
+		&ast.AssignStmt{Lhs: []ast.Expr{enumIdent("converted"), enumIdent("err")}, Tok: token.DEFINE, Rhs: []ast.Expr{enumCall(enumIdent(enumFromName(enum)), enumIdent("raw"))}},
+		&ast.IfStmt{Cond: &ast.BinaryExpr{X: enumIdent("err"), Op: token.NEQ, Y: enumIdent("nil")}, Body: &ast.BlockStmt{List: []ast.Stmt{enumReturn(enumIdent("err"))}}},
+		&ast.AssignStmt{Lhs: []ast.Expr{&ast.StarExpr{X: enumIdent("value")}}, Tok: token.ASSIGN, Rhs: []ast.Expr{enumIdent("converted")}},
+		enumReturn(enumIdent("nil")),
+	}
+}
+
+func enumSQLValueBody(enum *EnumDecl, backing ast.Expr, errorAlias string) []ast.Stmt {
+	body := enumValidation(enum, backing)
+	backingName := enumBackingType(enum)
+	if backingName == "string" {
+		return append(body, enumReturn(enumCall(backing, enumIdent("value")), enumIdent("nil")))
+	}
+	if strings.HasPrefix(backingName, "u") || backingName == "uint" {
+		body = append(body,
+			&ast.AssignStmt{Lhs: []ast.Expr{enumIdent("raw")}, Tok: token.DEFINE, Rhs: []ast.Expr{enumCall(backing, enumIdent("value"))}},
+			&ast.IfStmt{
+				Cond: &ast.BinaryExpr{
+					X:  enumCall(enumIdent("uint64"), enumIdent("raw")),
+					Op: token.GTR,
+					Y: enumCall(enumIdent("uint64"), &ast.BinaryExpr{
+						X:  &ast.BinaryExpr{X: &ast.BasicLit{Kind: token.INT, Value: "1"}, Op: token.SHL, Y: &ast.BasicLit{Kind: token.INT, Value: "63"}},
+						Op: token.SUB, Y: &ast.BasicLit{Kind: token.INT, Value: "1"},
+					}),
+				},
+				Body: &ast.BlockStmt{List: []ast.Stmt{enumReturn(enumIdent("nil"), enumError(errorAlias, "enum "+enum.Name+" value exceeds SQL integer range"))}},
+			},
+			enumReturn(enumCall(enumIdent("int64"), enumIdent("raw")), enumIdent("nil")),
+		)
+		return body
+	}
+	return append(body, enumReturn(enumCall(enumIdent("int64"), enumCall(backing, enumIdent("value"))), enumIdent("nil")))
+}
+
+func enumScanBody(enum *EnumDecl, backing ast.Expr, errorAlias string) []ast.Stmt {
+	backingName := enumBackingType(enum)
+	body := make([]ast.Stmt, 0, 8)
+	var rawType ast.Expr = backing
+	if backingName == "string" {
+		rawType = enumIdent("string")
+	}
+	body = append(body, &ast.DeclStmt{Decl: &ast.GenDecl{Tok: token.VAR, Specs: []ast.Spec{&ast.ValueSpec{Names: []*ast.Ident{enumIdent("raw")}, Type: rawType}}}})
+	typeSwitch := &ast.TypeSwitchStmt{
+		Assign: &ast.AssignStmt{Lhs: []ast.Expr{enumIdent("typed")}, Tok: token.DEFINE, Rhs: []ast.Expr{&ast.TypeAssertExpr{X: enumIdent("src")}}},
+		Body:   &ast.BlockStmt{},
+	}
+	if backingName == "string" {
+		typeSwitch.Body.List = []ast.Stmt{
+			&ast.CaseClause{List: []ast.Expr{enumIdent("string")}, Body: []ast.Stmt{&ast.AssignStmt{Lhs: []ast.Expr{enumIdent("raw")}, Tok: token.ASSIGN, Rhs: []ast.Expr{enumIdent("typed")}}}},
+			&ast.CaseClause{List: []ast.Expr{&ast.ArrayType{Elt: enumIdent("byte")}}, Body: []ast.Stmt{&ast.AssignStmt{Lhs: []ast.Expr{enumIdent("raw")}, Tok: token.ASSIGN, Rhs: []ast.Expr{enumCall(enumIdent("string"), enumIdent("typed"))}}}},
+			&ast.CaseClause{Body: []ast.Stmt{enumReturn(enumError(errorAlias, "cannot scan "+enum.Name+" from SQL value"))}},
+		}
+	} else if strings.HasPrefix(backingName, "u") || backingName == "uint" {
+		typeSwitch.Body.List = []ast.Stmt{
+			&ast.CaseClause{List: []ast.Expr{enumIdent("int64")}, Body: []ast.Stmt{
+				&ast.IfStmt{Cond: &ast.BinaryExpr{X: enumIdent("typed"), Op: token.LSS, Y: &ast.BasicLit{Kind: token.INT, Value: "0"}}, Body: &ast.BlockStmt{List: []ast.Stmt{enumReturn(enumError(errorAlias, "cannot scan negative value into "+enum.Name))}}},
+				&ast.AssignStmt{Lhs: []ast.Expr{enumIdent("raw")}, Tok: token.ASSIGN, Rhs: []ast.Expr{enumCall(backing, enumIdent("typed"))}},
+			}},
+			&ast.CaseClause{Body: []ast.Stmt{enumReturn(enumError(errorAlias, "cannot scan "+enum.Name+" from SQL value"))}},
+		}
 	} else {
-		fmt.Fprintf(out, "\treturn int64(%s(value)), nil\n}\n\n", backingType)
+		typeSwitch.Body.List = []ast.Stmt{
+			&ast.CaseClause{List: []ast.Expr{enumIdent("int64")}, Body: []ast.Stmt{&ast.AssignStmt{Lhs: []ast.Expr{enumIdent("raw")}, Tok: token.ASSIGN, Rhs: []ast.Expr{enumCall(backing, enumIdent("typed"))}}}},
+			&ast.CaseClause{Body: []ast.Stmt{enumReturn(enumError(errorAlias, "cannot scan "+enum.Name+" from SQL value"))}},
+		}
 	}
-
-	fmt.Fprintf(out, "func (value *%s) Scan(src any) error {\n", enum.Name)
-	if backingType == "string" {
-		fmt.Fprintln(out, "\tvar raw string")
-		fmt.Fprintln(out, "\tswitch typed := src.(type) {")
-		fmt.Fprintln(out, "\tcase string:")
-		fmt.Fprintln(out, "\t\traw = typed")
-		fmt.Fprintln(out, "\tcase []byte:")
-		fmt.Fprintln(out, "\t\traw = string(typed)")
-		fmt.Fprintf(out, "\tdefault:\n\t\treturn %s.New(%q)\n\t}\n", errorAlias, "cannot scan "+enum.Name+" from SQL value")
-	} else if strings.HasPrefix(backingType, "u") || backingType == "uint" {
-		fmt.Fprintf(out, "\tvar raw %s\n\tswitch typed := src.(type) {\n\tcase int64:\n\t\tif typed < 0 { return %s.New(%q) }\n\t\traw = %s(typed)\n\tdefault:\n\t\treturn %s.New(%q)\n\t}\n", backingType, errorAlias, "cannot scan negative value into "+enum.Name, backingType, errorAlias, "cannot scan "+enum.Name+" from SQL value")
-	} else {
-		fmt.Fprintf(out, "\tvar raw %s\n\tswitch typed := src.(type) {\n\tcase int64:\n\t\traw = %s(typed)\n\tdefault:\n\t\treturn %s.New(%q)\n\t}\n", backingType, backingType, errorAlias, "cannot scan "+enum.Name+" from SQL value")
-	}
-	fmt.Fprintf(out, "\tconverted, err := %s(raw)\n\tif err != nil { return err }\n\t*value = converted\n\treturn nil\n}\n\n", enumFromName(enum))
+	body = append(body, typeSwitch,
+		&ast.AssignStmt{Lhs: []ast.Expr{enumIdent("converted"), enumIdent("err")}, Tok: token.DEFINE, Rhs: []ast.Expr{enumCall(enumIdent(enumFromName(enum)), enumIdent("raw"))}},
+		&ast.IfStmt{Cond: &ast.BinaryExpr{X: enumIdent("err"), Op: token.NEQ, Y: enumIdent("nil")}, Body: &ast.BlockStmt{List: []ast.Stmt{enumReturn(enumIdent("err"))}}},
+		&ast.AssignStmt{Lhs: []ast.Expr{&ast.StarExpr{X: enumIdent("value")}}, Tok: token.ASSIGN, Rhs: []ast.Expr{enumIdent("converted")}},
+		enumReturn(enumIdent("nil")),
+	)
+	return body
 }
 
 func enumErrorImport(file *File) (string, bool) {

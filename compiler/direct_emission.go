@@ -18,8 +18,20 @@ import (
 // that needs a GPP semantic pass returns handled=false and remains on the
 // established lowering pipeline.
 func directFunctionSource(function *FunctionDecl, context constructorContext) (string, bool, error) {
+	declaration, handled, err := directFunctionDecl(function, context)
+	if !handled || err != nil {
+		return "", handled, err
+	}
+	return formatDirectFunctionNode(declaration, context)
+}
+
+// directFunctionDecl lowers a structured GPP function to a Go declaration.
+// Callers that are composing a Go file should keep this node until the file's
+// final formatting pass; directFunctionSource remains as an adapter for the
+// transitional source-emission paths.
+func directFunctionDecl(function *FunctionDecl, context constructorContext) (*ast.FuncDecl, bool, error) {
 	if function == nil || function.Method.BodyAST == nil || !directSignatureSafe(function.Method) {
-		return "", false, nil
+		return nil, false, nil
 	}
 	methodContext := context
 	methodContext.CurrentParameterTypes = parameterTypeMapFromNodes(function.Method.ParameterAST)
@@ -28,67 +40,95 @@ func directFunctionSource(function *FunctionDecl, context constructorContext) (s
 	configureSourcePositions(&methodContext, function.Method)
 	body, handled, err := directMethodBody(function.Method, methodContext)
 	if !handled {
-		return "", false, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return "", true, err
+		return nil, true, err
 	}
 	name := function.Name
 	if overloaded := overloadFunctionName(function, context.Overloads); overloaded != "" {
 		name = overloaded
 	}
-	return formatDirectFunctionDecl(name, nil, function.Method.TypeParamsAST, function.Method.ParameterAST, function.Method.ResultAST, function.Method.ResultFieldsAST, methodContext, true, body)
+	return buildDirectFunctionDecl(name, nil, function.Method.TypeParamsAST, function.Method.ParameterAST, function.Method.ResultAST, function.Method.ResultFieldsAST, methodContext, true, body)
 }
 
 func directMethodSource(class *ClassDecl, method Method, context constructorContext) (string, bool, error) {
-	if class == nil || method.BodyAST == nil || !directSignatureSafe(method) {
-		return "", false, nil
+	declaration, handled, err := directMethodDecl(class, method, context)
+	if !handled || err != nil {
+		return "", handled, err
 	}
+	return formatDirectFunctionNode(declaration, directMethodContext(class, method, context))
+}
+
+func directMethodDecl(class *ClassDecl, method Method, context constructorContext) (*ast.FuncDecl, bool, error) {
+	if class == nil || method.BodyAST == nil || !directSignatureSafe(method) {
+		return nil, false, nil
+	}
+	methodContext := directMethodContext(class, method, context)
+	body, handled, err := directMethodBody(method, methodContext)
+	if !handled {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, true, err
+	}
+	name := methodOutputName(method)
+	receiverType := directNamedType(methodReceiverType(class, method))
+	if receiverType == nil {
+		return nil, false, nil
+	}
+	receiverExpr, err := goTypeExpr(receiverType)
+	if err != nil {
+		return nil, false, nil
+	}
+	receiver := &ast.Field{Names: []*ast.Ident{ast.NewIdent("this")}, Type: receiverExpr}
+	return buildDirectFunctionDecl(name, receiver, method.TypeParamsAST, method.ParameterAST, method.ResultAST, method.ResultFieldsAST, methodContext, true, body)
+}
+
+func directMethodContext(class *ClassDecl, method Method, context constructorContext) constructorContext {
 	methodContext := context
-	methodContext.CurrentClass = class.Name
+	if class != nil {
+		methodContext.CurrentClass = class.Name
+	}
 	methodContext.CurrentMethod = method.Name
 	methodContext.CurrentParameterTypes = parameterTypeMapFromNodes(method.ParameterAST)
 	methodContext.CurrentParameterAST = parameterTypeNodeMapFromNodes(method.ParameterAST)
 	methodContext.CurrentResultAST = method.ResultAST
 	configureSourcePositions(&methodContext, method)
-	body, handled, err := directMethodBody(method, methodContext)
-	if !handled {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", true, err
-	}
-	name := methodOutputName(method)
-	receiverType := directNamedType(methodReceiverType(class, method))
-	if receiverType == nil {
-		return "", false, nil
-	}
-	receiverExpr, err := goTypeExpr(receiverType)
-	if err != nil {
-		return "", false, nil
-	}
-	receiver := &ast.Field{Names: []*ast.Ident{ast.NewIdent("this")}, Type: receiverExpr}
-	return formatDirectFunctionDecl(name, receiver, method.TypeParamsAST, method.ParameterAST, method.ResultAST, method.ResultFieldsAST, methodContext, true, body)
+	return methodContext
 }
 
 func directStaticMethodSource(class *ClassDecl, method Method, context constructorContext) (string, bool, error) {
-	if class == nil || method.BodyAST == nil || method.SpecializedStaticSelf || !directSignatureSafe(method) {
-		return "", false, nil
+	declaration, handled, err := directStaticMethodDecl(class, method, context)
+	if !handled || err != nil {
+		return "", handled, err
 	}
+	return formatDirectFunctionNode(declaration, directStaticMethodContext(method, context))
+}
+
+func directStaticMethodDecl(class *ClassDecl, method Method, context constructorContext) (*ast.FuncDecl, bool, error) {
+	if class == nil || method.BodyAST == nil || method.SpecializedStaticSelf || !directSignatureSafe(method) {
+		return nil, false, nil
+	}
+	methodContext := directStaticMethodContext(method, context)
+	body, handled, err := directMethodBody(method, methodContext)
+	if !handled {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, true, err
+	}
+	rewriteProtectedMemberSelectors(body, class, classesForClass(context, class), method)
+	return buildDirectFunctionDecl(staticMethodGoName(class, method), nil, method.TypeParamsAST, method.ParameterAST, method.ResultAST, method.ResultFieldsAST, methodContext, !method.Generated, body)
+}
+
+func directStaticMethodContext(method Method, context constructorContext) constructorContext {
 	methodContext := context
 	methodContext.CurrentParameterTypes = parameterTypeMapFromNodes(method.ParameterAST)
 	methodContext.CurrentParameterAST = parameterTypeNodeMapFromNodes(method.ParameterAST)
 	methodContext.CurrentResultAST = method.ResultAST
 	configureSourcePositions(&methodContext, method)
-	body, handled, err := directMethodBody(method, methodContext)
-	if !handled {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", true, err
-	}
-	rewriteProtectedMemberSelectors(body, class, classesForClass(context, class), method)
-	return formatDirectFunctionDecl(staticMethodGoName(class, method), nil, method.TypeParamsAST, method.ParameterAST, method.ResultAST, method.ResultFieldsAST, methodContext, !method.Generated, body)
+	return methodContext
 }
 
 // directExtensionMethodSource emits an extension body from its owned
@@ -96,9 +136,22 @@ func directStaticMethodSource(class *ClassDecl, method Method, context construct
 // type is supplied by the extension semantic model rather than inferred from
 // the class method formatter.
 func directExtensionMethodSource(extension extensionMethod, context constructorContext) (string, bool, error) {
+	declaration, handled, err := directExtensionMethodDecl(extension, context)
+	if !handled || err != nil {
+		return "", handled, err
+	}
+	methodContext := context
+	methodContext.CurrentExtensionReceiver = extension.ReceiverType
+	methodContext.CurrentResultAST = extension.Method.ResultAST
+	methodContext.CurrentParameterTypes = parameterTypeMapFromNodes(extension.Method.ParameterAST)
+	methodContext.CurrentParameterAST = parameterTypeNodeMapFromNodes(extension.Method.ParameterAST)
+	return formatDirectFunctionNode(declaration, methodContext)
+}
+
+func directExtensionMethodDecl(extension extensionMethod, context constructorContext) (*ast.FuncDecl, bool, error) {
 	method := extension.Method
 	if method.BodyAST == nil || !directSignatureSafe(method) {
-		return "", false, nil
+		return nil, false, nil
 	}
 	methodContext := context
 	methodContext.CurrentExtensionReceiver = extension.ReceiverType
@@ -115,14 +168,14 @@ func directExtensionMethodSource(extension extensionMethod, context constructorC
 	}
 	body, handled, err := directMethodBody(method, methodContext)
 	if !handled {
-		return "", false, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return "", true, err
+		return nil, true, err
 	}
 	receiverType := parseTypeText(strings.TrimSpace(extension.ReceiverType))
 	if receiverType == nil {
-		return "", false, nil
+		return nil, false, nil
 	}
 	// Extensions are emitted as package-level functions. Go does not permit
 	// adding methods to non-local types such as string or sql.DB, so the
@@ -133,7 +186,7 @@ func directExtensionMethodSource(extension extensionMethod, context constructorC
 		parameter.Type = directExtensionParameterTypeNode(parameter.Type, methodContext)
 		parameters = append(parameters, parameter)
 	}
-	return formatDirectFunctionDecl(extension.GoName, nil, directExtensionTypeParameters(extension), parameters, method.ResultAST, method.ResultFieldsAST, methodContext, true, body)
+	return buildDirectFunctionDecl(extension.GoName, nil, directExtensionTypeParameters(extension), parameters, method.ResultAST, method.ResultFieldsAST, methodContext, true, body)
 }
 
 // directValueDeclSource emits a top-level ValueDecl from its structured
@@ -145,31 +198,43 @@ func directExtensionMethodSource(extension extensionMethod, context constructorC
 // whose type still needs a GPP-specific rewrite continue through the source
 // fallback until their type lowering is structural too.
 func directValueDeclSource(declaration *ValueDecl, context constructorContext) (string, bool, error) {
+	node, handled, err := directValueDeclNode(declaration, context)
+	if !handled || err != nil {
+		return "", handled, err
+	}
+	var output bytes.Buffer
+	if err := format.Node(&output, token.NewFileSet(), node); err != nil {
+		return "", true, err
+	}
+	return output.String(), true, nil
+}
+
+func directValueDeclNode(declaration *ValueDecl, context constructorContext) (*ast.GenDecl, bool, error) {
 	if declaration == nil || len(declaration.Names) == 0 || len(declaration.Values) == 0 {
-		return "", false, nil
+		return nil, false, nil
 	}
 	if typeNodeHasRecord(declaration.Type) {
-		return "", false, nil
+		return nil, false, nil
 	}
 	values := make([]ast.Expr, 0, len(declaration.Values))
 	for _, value := range declaration.Values {
 		lowered, err := lowerExceptionExprNode(value, context)
 		if err != nil {
-			return "", false, nil
+			return nil, false, nil
 		}
 		if !directExpressionSafe(lowered, context) {
-			return "", false, nil
+			return nil, false, nil
 		}
 		expression, err := goExprNode(lowered)
 		if err != nil {
-			return "", false, nil
+			return nil, false, nil
 		}
 		values = append(values, expression)
 	}
 	spec := &ast.ValueSpec{}
 	for _, name := range declaration.Names {
 		if name.Text == "" {
-			return "", false, nil
+			return nil, false, nil
 		}
 		spec.Names = append(spec.Names, ast.NewIdent(name.Text))
 	}
@@ -177,22 +242,18 @@ func directValueDeclSource(declaration *ValueDecl, context constructorContext) (
 		var err error
 		spec.Type, err = goTypeExpr(declaration.Type)
 		if err != nil {
-			return "", false, nil
+			return nil, false, nil
 		}
 	}
 	spec.Values = values
-	var output bytes.Buffer
 	declarationToken := token.VAR
 	if declaration.Keyword == "const" {
 		declarationToken = token.CONST
 	}
-	if err := format.Node(&output, token.NewFileSet(), &ast.GenDecl{
+	return &ast.GenDecl{
 		Tok:   declarationToken,
 		Specs: []ast.Spec{spec},
-	}); err != nil {
-		return "", true, err
-	}
-	return output.String(), true, nil
+	}, true, nil
 }
 
 func directTypeText(typeNode TypeNode) (string, error) {
@@ -885,17 +946,25 @@ func typeNodeHasRecord(typeNode TypeNode) bool {
 // the Go-generation boundary. The declaration, signature, and body are all
 // Go AST nodes; no function header is assembled as source and reparsed.
 func formatDirectFunctionDecl(name string, receiver *ast.Field, typeParameters []TypeParameterNode, parameters []ParameterNode, result TypeNode, resultFields []ParameterNode, context constructorContext, transformResult bool, body *ast.BlockStmt) (string, bool, error) {
+	declaration, handled, err := buildDirectFunctionDecl(name, receiver, typeParameters, parameters, result, resultFields, context, transformResult, body)
+	if !handled || err != nil {
+		return "", handled, err
+	}
+	return formatDirectFunctionNode(declaration, context)
+}
+
+func buildDirectFunctionDecl(name string, receiver *ast.Field, typeParameters []TypeParameterNode, parameters []ParameterNode, result TypeNode, resultFields []ParameterNode, context constructorContext, transformResult bool, body *ast.BlockStmt) (*ast.FuncDecl, bool, error) {
 	parameterFields, err := directParameterFields(parameters, context)
 	if err != nil {
-		return "", false, nil
+		return nil, false, nil
 	}
 	resultList, err := directResultFields(result, resultFields, context, transformResult)
 	if err != nil {
-		return "", false, nil
+		return nil, false, nil
 	}
 	typeParameterFields, err := directTypeParameterFields(typeParameters)
 	if err != nil {
-		return "", false, nil
+		return nil, false, nil
 	}
 	declaration := &ast.FuncDecl{
 		Name: ast.NewIdent(name),
@@ -909,6 +978,10 @@ func formatDirectFunctionDecl(name string, receiver *ast.Field, typeParameters [
 	if receiver != nil {
 		declaration.Recv = &ast.FieldList{List: []*ast.Field{receiver}}
 	}
+	return declaration, true, nil
+}
+
+func formatDirectFunctionNode(declaration *ast.FuncDecl, context constructorContext) (string, bool, error) {
 	var output bytes.Buffer
 	if err := format.Node(&output, token.NewFileSet(), declaration); err != nil {
 		return "", true, err
@@ -917,10 +990,11 @@ func formatDirectFunctionDecl(name string, receiver *ast.Field, typeParameters [
 	if strings.Contains(formatted, exceptionSourceLineMarkerPrefix) {
 		formatted = stripExceptionSourceLineMarkers(formatted)
 	} else if context.SourceBodyLine > 0 && context.SourceTokenFile != nil {
-		formatted, err = addFunctionBodySourceDirective(formatted, context.SourceTokenFile.Name(), context.SourceBodyLine)
+		withDirective, err := addFunctionBodySourceDirective(formatted, context.SourceTokenFile.Name(), context.SourceBodyLine)
 		if err != nil {
 			return "", true, err
 		}
+		formatted = withDirective
 	}
 	return formatted, true, nil
 }

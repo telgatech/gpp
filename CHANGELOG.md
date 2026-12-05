@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-05
+
+- Made serialization annotations inherited by subclasses work with the package alias already imported by the source file; expanded the serialization example to round-trip subclasses through JSON, YAML, and Gob.
+- Kept generated `go:embed` directives valid and serialization struct tags gofmt-compatible during AST emission.
+- Added page-specific Open Graph and X large-image metadata using the GPP banner.
+
 ## 2026-12-03
 
 - Updated `gpp fmt` to use `gofmt`-style tab indentation for GPP source.

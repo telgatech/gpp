@@ -211,10 +211,18 @@ func replaceIdentifierInSource(source, identifier, replacement string) string {
 }
 
 func emitStaticSelfSpecializations(context constructorContext, interpolationName string) (string, error) {
-	if context.StaticSelfSpecializations == nil || *context.StaticSelfSpecializations == nil {
-		return "", nil
+	chunks, err := emitStaticSelfSpecializationChunks(context, interpolationName)
+	if err != nil {
+		return "", err
 	}
-	var output strings.Builder
+	return renderGeneratedGoChunks(chunks)
+}
+
+func emitStaticSelfSpecializationChunks(context constructorContext, interpolationName string) ([]generatedGoChunk, error) {
+	if context.StaticSelfSpecializations == nil || *context.StaticSelfSpecializations == nil {
+		return nil, nil
+	}
+	var output []generatedGoChunk
 	emitted := map[string]bool{}
 	for {
 		keys := make([]string, 0, len(*context.StaticSelfSpecializations))
@@ -233,12 +241,14 @@ func emitStaticSelfSpecializations(context constructorContext, interpolationName
 			specialization.Emitted = true
 			(*context.StaticSelfSpecializations)[key] = specialization
 			if specialization.Class == nil || specialization.Class.Owner == nil {
-				return "", fmt.Errorf("static self constructor specialization %s has no class source", key)
+				return nil, fmt.Errorf("static self constructor specialization %s has no class source", key)
 			}
-			if err := emitStaticMethod(&output, sourceDirectivePath(specialization.Class.Owner), specialization.Class, specialization.Method, context, interpolationName); err != nil {
-				return "", err
+			chunks, err := emitStaticMethodChunks(sourceDirectivePath(specialization.Class.Owner), specialization.Class, specialization.Method, context, interpolationName)
+			if err != nil {
+				return nil, err
 			}
+			output = append(output, chunks...)
 		}
 	}
-	return output.String(), nil
+	return output, nil
 }

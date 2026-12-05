@@ -17,7 +17,7 @@ import "fmt"
 
 class User {
 	Name string
-	Active bool
+	IsActive bool
 }
 
 class Team {
@@ -25,7 +25,7 @@ class Team {
 	Enabled bool
 
 	func Active() []*User {
-		return this.Users.Filter(user => this.Enabled && user.Active)
+		return this.Users.Filter(user => this.Enabled && user.IsActive)
 	}
 }
 
@@ -41,18 +41,18 @@ func main() {
 	team := Team(users, true)
 
 	limit := 0
-	active := users.Filter(user => user.Active)
-	selected := users.Filter(user => user.Active && limit == 0)
+	active := users.Filter(user => user.IsActive)
+	selected := users.Filter(user => user.IsActive && limit == 0)
 	teamActive := team.Active()
 	users.Sort((left, right) => left.Name < right.Name)
 
 	var predicate func(*User) bool
-	predicate = user => user.Active
+	predicate = user => user.IsActive
 
 	count := 0
 	users.Any(user => {
 			count++
-			return user.Active
+			return user.IsActive
 	})
 
 	fmt.Println(len(active), len(selected), len(teamActive), predicate(users[0]), Apply(2, value => value*2), count)

@@ -2,8 +2,8 @@
 layout: home
 
 hero:
-  text: Go. Evolved.
-  tagline: "Same language you love, now with more freedom!"
+  text: Write less. Do more.
+  tagline: "The language you love. The freedom you want."
   actions:
     - theme: brand
       text: Take a quick tour

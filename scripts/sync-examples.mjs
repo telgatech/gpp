@@ -87,6 +87,7 @@ const exampleTitles = new Map([
 const cookbookRecipeTopics = new Map([
   ['http-server', 'Build an HTTP server'],
   ['todo-application', 'Build a todo application'],
+  ['typed-resultsets', 'Strongly typed result sets'],
   ['user-accounts', 'Add user accounts'],
   ['markdown-blog', 'Add a Markdown blog'],
   ['go-interop', 'Use Go and GPP together'],

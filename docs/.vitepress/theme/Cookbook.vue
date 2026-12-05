@@ -25,6 +25,7 @@ import regexp from '../../../examples/regexp.gpp?raw'
 import safeAccess from '../../../examples/safe_access.gpp?raw'
 import serialization from '../../../examples/serialization.gpp?raw'
 import slices from '../../../examples/slices.gpp?raw'
+import sqlExample from '../../../examples/sql.gpp?raw'
 import todoApp from '../../../examples/todo-app.gpp?raw'
 import workflow from '../../../examples/workflow.gpp?raw'
 import examplesIndex from '../../build/examples/index.md?raw'
@@ -48,6 +49,13 @@ const groups = [
         description: 'A server-rendered todo app with a JSON API, SQLite persistence, and scheduled cleanup.',
         command: 'gpp run examples/todo-app.gpp',
         files: [{ name: 'examples/todo-app.gpp', source: todoApp }],
+      },
+      {
+        id: 'typed-resultsets',
+        title: 'Strongly typed result sets',
+        description: 'Query SQL directly into typed classes and inline struct shapes, with errors handled through exceptions.',
+        command: 'gpp run examples/sql.gpp',
+        files: [{ name: 'examples/sql.gpp', source: sqlExample }],
       },
       {
         id: 'user-accounts',
