@@ -109,6 +109,26 @@ ages := Index[string, int](Entries: map[string]int{"Ada": 36})
 age, found := ages.Get("Ada")
 ```
 
+### Operators on type parameters
+
+An operator must be valid for every type allowed by the parameter's
+constraint. `comparable` allows `==` and `!=`, but not ordering. Use
+`cmp.Ordered` from Go's standard library for `<`, `<=`, `>`, and `>=`:
+
+```go
+import "cmp"
+
+func max[T cmp.Ordered](a, b T) T {
+    return a > b ? a : b
+}
+```
+
+`cmp.Ordered` also allows `+`, which works for all its types, including
+strings. It does not allow operators such as `-`, `*`, `/`, or `%` across its
+whole type set. For those, define a constraint containing only types that
+support the operator. These are Go's generic operator rules, and they apply to
+generic functions and methods as well as classes.
+
 Generic class constructor calls require explicit type arguments, even when the
 constructor fields might appear to determine them. Once instantiated, the
 class type arguments supply the types used by its fields and ordinary instance
@@ -347,6 +367,10 @@ its parent classes are initialized. `Type(...)` allocates the object and calls
 the matching initializer. Its arguments match the initializer's parameters;
 they are not assigned to fields automatically. Pass arguments positionally in
 parameter order or by parameter name. Do not mix the two forms in one call.
+
+A Go composite literal such as `User{Name: "Ada"}` can still initialize fields
+directly, but it bypasses `init` and produces a `User` value rather than the
+pointer returned by `User(...)`.
 
 This follows the runnable
 [classes example](https://github.com/telgatech/gpp/blob/main/build/examples/classes.gpp):

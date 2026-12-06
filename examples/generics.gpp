@@ -1,5 +1,12 @@
 // Run with: gpp run examples/generics.gpp
-import "fmt"
+import (
+	"cmp"
+	"fmt"
+)
+
+func max[T cmp.Ordered](a, b T) T {
+	return a > b ? a : b
+}
 
 func First[T](values []T) T {
 	return values[0]
@@ -74,6 +81,8 @@ class Pair[A, B] {
 }
 
 func main() {
+	println(max[int](0, 1))
+
 	integers := Stack[int](Items: []int{})
 	integers.Push(10)
 	integers.Push(20)
