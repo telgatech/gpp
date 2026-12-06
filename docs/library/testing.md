@@ -63,4 +63,4 @@ gpp test --tag crud examples/testing.gpp
 gpp test --priority high examples/testing.gpp
 ```
 
-For tests that need Go testing features directly, a regular Go test function remains available. See the [testing specification](/reference/specifications/testing) and [testing feature guide](/learn/testing).
+For tests that need Go testing features directly, a regular Go test function remains available. See the [testing specification](/reference/specifications/testing) and [testing feature guide](/guide/testing).

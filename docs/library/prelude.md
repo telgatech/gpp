@@ -12,15 +12,11 @@ Small everyday operations often become repeated loops or helper functions. A pre
 
 ## Side by side: filtering a collection
 
-In Go, filtering is usually written as a loop:
+GPP builds on Go's familiar foundation with thoughtful constructs that make
+common, recurring code simpler. Here, a filtering loop becomes a concise
+`Filter` call:
 
 ::: code-group
-```go [GPP]
-adultSummaries := people
-	.Filter(person => person.Age >= 18)
-	.Map(person => struct(name: person.Name, age: person.Age))
-```
-
 ```go [Go]
 var adults []Person
 for _, person := range people {
@@ -28,6 +24,10 @@ for _, person := range people {
 		adults = append(adults, person)
 	}
 }
+```
+
+```go [GPP]
+adults := people.Filter(person => person.Age >= 18)
 ```
 :::
 

@@ -1,6 +1,6 @@
-# HTTP server
+# Advanced HTTP server
 
-the bundled `gpp/http` module with an inherited server, annotated HTTP and WebSocket handlers, path parameters, status-aware JSON and text responses, standard `html/template` views selected by name or `{id}` path pattern, custom error templates, request context values, lifecycle hooks, graceful shutdown, configurable ports, copyable flash-toast markup and script, path and hostname mounts for independent route classes, and opt-in OpenAPI JSON plus self-contained Swagger UI endpoints under the configured prefix.
+an advanced example of the bundled `gpp/http` module with an inherited server, annotated HTTP and WebSocket handlers, path parameters, status-aware JSON and text responses, standard `html/template` views selected by name or `{id}` path pattern, custom error templates, request context values, lifecycle hooks, graceful shutdown, configurable ports, copyable flash-toast markup and script, path and hostname mounts for independent route classes, and opt-in OpenAPI JSON plus self-contained Swagger UI endpoints under the configured prefix.
 
 Run it from the repository root:
 

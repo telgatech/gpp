@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
 import accounts from '../../../examples/accounts.gpp?raw'
 import annotations from '../../../examples/annotations.gpp?raw'
 import blog from '../../../examples/blog/main.gpp?raw'
@@ -18,7 +18,6 @@ import goFromGPP from '../../../examples/interop/go_from_gpp/main.gpp?raw'
 import goImportGPP from '../../../examples/interop/go_imports_gpp/greeting.gpp?raw'
 import goImportGo from '../../../examples/interop/go_imports_gpp/main.go?raw'
 import goNative from '../../../examples/interop/go_from_gpp/native.go?raw'
-import http from '../../../examples/http.gpp?raw'
 import operators from '../../../examples/operators.gpp?raw'
 import queue from '../../../examples/queue.gpp?raw'
 import regexp from '../../../examples/regexp.gpp?raw'
@@ -26,30 +25,21 @@ import safeAccess from '../../../examples/safe_access.gpp?raw'
 import serialization from '../../../examples/serialization.gpp?raw'
 import slices from '../../../examples/slices.gpp?raw'
 import sqlExample from '../../../examples/sql.gpp?raw'
-import todoApp from '../../../examples/todo-app.gpp?raw'
 import workflow from '../../../examples/workflow.gpp?raw'
-import examplesIndex from '../../build/examples/index.md?raw'
+import examplesIndex from '../examples-source/index.md?raw'
 
-const examplePageLoaders = import.meta.glob('../../build/examples/*.md')
+const exampleMarkdownLoaders = import.meta.glob([
+  '../examples-source/*.md',
+  '!../examples-source/index.md',
+], {
+  query: '?raw',
+  import: 'default',
+})
 
 const groups = [
   {
     title: 'Build an app',
     recipes: [
-      {
-        id: 'http-server',
-        title: 'Build an HTTP server',
-        description: 'A server with routes, templates, and lifecycle hooks.',
-        command: 'gpp run examples/http.gpp',
-        files: [{ name: 'examples/http.gpp', source: http }],
-      },
-      {
-        id: 'todo-application',
-        title: 'Build a todo application',
-        description: 'A server-rendered todo app with a JSON API, SQLite persistence, and scheduled cleanup.',
-        command: 'gpp run examples/todo-app.gpp',
-        files: [{ name: 'examples/todo-app.gpp', source: todoApp }],
-      },
       {
         id: 'typed-resultsets',
         title: 'Strongly typed result sets',
@@ -207,28 +197,90 @@ const groups = [
 
 const props = defineProps({
   initialTopic: { type: String, default: '' },
+  startHere: { type: Boolean, default: false },
 })
 const recipes = groups.flatMap(group => group.recipes.map(recipe => ({ ...recipe, group: group.title })))
 const initialExampleLoader = props.initialTopic
-  ? examplePageLoaders[`../../build/examples/${props.initialTopic}.md`]
+  ? exampleMarkdownLoaders[`../examples-source/${props.initialTopic}.md`]
   : null
 const initialRecipe = recipes.find(recipe => recipe.id === props.initialTopic)
-const selectedId = ref(initialRecipe?.id ?? recipes[0]?.id ?? '')
+const selectedId = ref(initialRecipe?.id ?? '')
 const selectedFileIndex = ref(0)
 const selectedExampleSlug = ref(initialExampleLoader ? props.initialTopic : '')
-const selectedExampleComponent = shallowRef(null)
 const selectedExampleLoading = ref(Boolean(initialExampleLoader))
+const selectedExampleFiles = ref([])
+const selectedExampleFileIndex = ref(0)
 const moreExampleGroups = parseExampleGroups(examplesIndex)
+const selectedExampleCommand = ref('')
+const copiedCommand = ref('')
+const selectedExampleEntry = computed(() => moreExampleGroups
+  .flatMap(group => group.examples)
+  .find(example => example.slug === selectedExampleSlug.value))
 const selectedRecipe = computed(() => recipes.find(recipe => recipe.id === selectedId.value) ?? recipes[0])
-const selectedFile = computed(() => selectedRecipe.value.files[selectedFileIndex.value] ?? selectedRecipe.value.files[0])
+const selectedFile = computed(() => selectedExampleSlug.value
+  ? selectedExampleFiles.value[selectedExampleFileIndex.value]
+  : selectedRecipe.value.files[selectedFileIndex.value] ?? selectedRecipe.value.files[0])
 const highlightedSource = ref('')
+const recipeMenu = ref(null)
+const recipeMenuScrollKey = 'gpp-examples-menu-scroll'
 let highlighter
 
+function saveRecipeMenuScroll() {
+  if (recipeMenu.value) {
+    sessionStorage.setItem(recipeMenuScrollKey, String(recipeMenu.value.scrollTop))
+  }
+}
+
+function restoreRecipeMenuScroll() {
+  const savedScroll = sessionStorage.getItem(recipeMenuScrollKey)
+  if (savedScroll === null || !recipeMenu.value) return false
+
+  const scrollTop = Number(savedScroll)
+  if (!Number.isFinite(scrollTop)) return false
+
+  recipeMenu.value.scrollTop = scrollTop
+  return true
+}
+
+async function scrollActiveChoiceIntoView() {
+  await nextTick()
+  const menu = recipeMenu.value
+  const activeChoice = menu?.querySelector('.recipe-choice.active')
+  if (!menu || !activeChoice) return
+
+  const menuBounds = menu.getBoundingClientRect()
+  const choiceBounds = activeChoice.getBoundingClientRect()
+  if (choiceBounds.top < menuBounds.top) {
+    menu.scrollTop -= menuBounds.top - choiceBounds.top
+  } else {
+    const bottomGap = Math.min(96, menu.clientHeight * 0.25)
+    const preferredBottom = menuBounds.bottom - bottomGap
+    if (choiceBounds.bottom > preferredBottom) {
+      menu.scrollTop += choiceBounds.bottom - preferredBottom
+    }
+  }
+}
+
+async function copyCommand(command) {
+  try {
+    await navigator.clipboard.writeText(command)
+    copiedCommand.value = command
+    window.setTimeout(() => {
+      if (copiedCommand.value === command) copiedCommand.value = ''
+    }, 1600)
+  } catch (error) {
+    console.warn('Could not copy the example command.', error)
+  }
+}
+
 function highlightSelectedFile() {
-  if (!highlighter) return
+  if (!highlighter || !selectedFile.value) {
+    highlightedSource.value = ''
+    return
+  }
 
   const extension = selectedFile.value.name.split('.').pop()?.toLowerCase()
-  const lang = ({ gpp: 'go', go: 'go', html: 'html', css: 'css', md: 'markdown' })[extension] ?? 'text'
+  const lang = ({ gpp: 'go', go: 'go', html: 'html', tpl: 'html', css: 'css', md: 'markdown', sql: 'sql' })[extension] ?? 'text'
   highlightedSource.value = highlighter.codeToHtml(selectedFile.value.source, {
     lang,
     themes: { light: 'github-light', dark: 'github-dark' },
@@ -237,13 +289,14 @@ function highlightSelectedFile() {
 }
 
 onMounted(async () => {
+  if (!restoreRecipeMenuScroll()) scrollActiveChoiceIntoView()
   if (initialExampleLoader) loadExample(props.initialTopic)
 
   try {
     const { createHighlighter } = await import('shiki')
     highlighter = await createHighlighter({
       themes: ['github-light', 'github-dark'],
-      langs: ['go', 'html', 'css', 'markdown'],
+      langs: ['go', 'html', 'css', 'markdown', 'sql'],
     })
     highlightSelectedFile()
   } catch (error) {
@@ -257,21 +310,27 @@ watch(selectedId, () => {
   selectedFileIndex.value = 0
 })
 
+watch(selectedExampleFileIndex, highlightSelectedFile)
+watch([selectedExampleSlug, selectedId], scrollActiveChoiceIntoView)
+
 async function loadExample(slug) {
   selectedExampleSlug.value = slug
-  selectedExampleComponent.value = null
+  selectedExampleFiles.value = []
+  selectedExampleFileIndex.value = 0
   selectedExampleLoading.value = true
+  selectedExampleCommand.value = ''
 
-  const loadPage = examplePageLoaders[`../../build/examples/${slug}.md`]
-  if (!loadPage) {
+  const loadMarkdown = exampleMarkdownLoaders[`../examples-source/${slug}.md`]
+  if (!loadMarkdown) {
     selectedExampleLoading.value = false
     return
   }
 
   try {
-    const page = await loadPage()
+    const markdown = await loadMarkdown()
     if (selectedExampleSlug.value === slug) {
-      selectedExampleComponent.value = page.default
+      selectedExampleFiles.value = parseExampleFiles(markdown)
+      selectedExampleCommand.value = parseRunCommand(markdown)
       selectedExampleLoading.value = false
     }
   } catch (error) {
@@ -291,93 +350,184 @@ function parseExampleGroups(source) {
       continue
     }
 
-    const match = line.match(/^- \[(.+?)\]\((\/build\/[^)]+)\)/)
+    const match = line.match(/^- \[(.+?)\]\((\/examples\/[^)]+)\)(?: — (.*))?$/)
     if (current && match) {
       const slug = match[2].split('/').pop()
-      if (slug === 'todo-app-gpp') continue
 
       current.examples.push({
         title: match[1].replaceAll('`', ''),
         link: match[2],
-        slug
+        slug,
+        summary: (match[3] ?? '').replaceAll('`', '')
       })
     }
   }
 
   return result
 }
+
+function parseRunCommand(markdown) {
+  return markdown.match(/Run it from the repository root:\s*\n+```(?:\w+)?\n([\s\S]*?)\n```/)?.[1].trim() ?? ''
+}
+
+function parseExampleFiles(markdown) {
+  const lines = markdown.split('\n')
+  const files = []
+
+  for (let index = 0; index < lines.length; index++) {
+    const heading = lines[index].match(/^## `(.+)`$/)
+    if (!heading) continue
+
+    const fence = lines[index + 2]?.match(/^(`{3,})(\w*)\s*$/)
+    if (!fence) continue
+
+    const source = []
+    index += 3
+    while (index < lines.length) {
+      const possibleFence = lines[index].match(/^(`+)\s*$/)?.[1]
+      if (possibleFence && possibleFence.length >= fence[1].length) break
+      source.push(lines[index])
+      index++
+    }
+
+    files.push({
+      name: heading[1],
+      source: `${source.join('\n')}\n`,
+      language: fence[2],
+    })
+  }
+
+  return files
+}
 </script>
 
 <template>
   <main class="cookbook-page">
     <div class="cookbook-browser">
-      <nav class="recipe-menu" aria-label="Cookbook recipes">
-        <section v-for="group in groups" :key="group.title" class="recipe-group">
-          <h2>{{ group.title }}</h2>
-          <a
-            v-for="recipe in group.recipes"
-            :key="recipe.id"
-            :href="`/build/${recipe.id}`"
-            class="recipe-choice"
-            :class="{ active: selectedId === recipe.id && !selectedExampleSlug }"
-            :aria-current="selectedId === recipe.id && !selectedExampleSlug ? 'page' : undefined"
-          >
-            <span>{{ recipe.title }}</span>
-          </a>
-        </section>
+      <nav ref="recipeMenu" class="recipe-menu" aria-label="Examples" @scroll.passive="saveRecipeMenuScroll">
+        <a
+          class="recipe-choice"
+          href="/examples/"
+          :class="{ active: props.startHere }"
+          :aria-current="props.startHere ? 'page' : undefined"
+        >Start here</a>
         <section class="recipe-group more-examples">
-          <h2>More examples</h2>
-          <div v-for="group in moreExampleGroups" :key="group.title" class="more-example-group">
-            <h3>{{ group.title }}</h3>
+          <section
+            v-for="group in moreExampleGroups"
+            :key="group.title"
+            class="example-menu-group"
+          >
+            <h2>{{ group.title }}</h2>
             <a
               v-for="example in group.examples"
               :key="example.link"
-              :href="`/build/${example.slug}`"
+              :href="`/examples/${example.slug}`"
               class="recipe-choice"
-              :class="{ active: selectedExampleSlug === example.slug }"
-              :aria-current="selectedExampleSlug === example.slug ? 'page' : undefined"
+              :class="{ active: selectedExampleSlug === example.slug || selectedId === example.slug }"
+              :aria-current="selectedExampleSlug === example.slug || selectedId === example.slug ? 'page' : undefined"
             >{{ example.title }}</a>
-          </div>
+          </section>
         </section>
       </nav>
 
       <section class="recipe-view">
-        <div v-if="selectedExampleSlug" class="recipe-example-scroll">
-          <div class="vp-doc recipe-example-document">
-            <p v-if="selectedExampleLoading" role="status">Loading example…</p>
-            <component v-else-if="selectedExampleComponent" :is="selectedExampleComponent" />
-          </div>
-        </div>
-        <template v-else>
-          <header class="recipe-heading" aria-live="polite">
+        <template v-if="props.startHere">
+          <header class="recipe-heading">
             <div class="recipe-title-row">
-              <h2>{{ selectedRecipe.title }}</h2>
-              <span v-if="selectedRecipe.experimental" class="recipe-badge">Experimental</span>
+              <h2>Run GPP examples</h2>
             </div>
-            <p>{{ selectedRecipe.description }}</p>
-            <p class="recipe-command">Run: <code>{{ selectedRecipe.command }}</code></p>
+            <p>Download the examples, run them from a GPP checkout, or choose one from the menu to browse its complete source.</p>
           </header>
+          <div class="recipe-example-scroll">
+            <div class="vp-doc recipe-example-document">
+              <h2>Download the examples</h2>
+              <p><a href="/gpp-examples.zip">Download all examples as a ZIP archive</a></p>
+              <p>The archive includes the <code>examples/</code> folder and its supporting files. After extracting it, run an example from the directory containing that folder:</p>
+              <pre><code>unzip gpp-examples.zip<br>gpp run examples/hello.gpp</code></pre>
 
-          <div class="recipe-editor">
-            <div class="recipe-file-tabs" role="group" aria-label="Recipe source files">
-              <button
-                v-for="(file, index) in selectedRecipe.files"
-                :key="file.name"
-                type="button"
-                :aria-pressed="selectedFileIndex === index"
-                :class="{ active: selectedFileIndex === index }"
-                :title="file.name"
-                @click="selectedFileIndex = index"
-              >{{ file.name.split('/').pop() }}</button>
+              <h2>Run from a repository checkout</h2>
+              <p>Clone the GPP repository, enter its directory, and run an example:</p>
+              <pre><code>git clone https://github.com/telgatech/gpp.git<br>cd gpp<br>gpp run examples/hello.gpp</code></pre>
+              <p>Replace <code>hello.gpp</code> with another example file in <code>examples/</code>. Each example page shows its run command and includes the source files it needs.</p>
+
             </div>
-            <div
-              v-if="highlightedSource"
-              :key="selectedFile.name"
-              class="recipe-highlight"
-              v-html="highlightedSource"
-            ></div>
-            <pre v-else :key="selectedFile.name"><code>{{ selectedFile.source }}</code></pre>
           </div>
+        </template>
+        <template v-else>
+          <header v-if="selectedExampleSlug" class="recipe-heading" aria-live="polite">
+            <div class="recipe-title-row">
+              <h2>{{ selectedExampleEntry?.title }}</h2>
+            </div>
+            <p>{{ selectedExampleEntry?.summary }}</p>
+            <p v-if="selectedExampleCommand" class="recipe-run-label">Run this example from the repository root:</p>
+            <div v-if="selectedExampleCommand" class="recipe-command-block">
+              <code>{{ selectedExampleCommand }}</code>
+              <button type="button" :aria-label="copiedCommand === selectedExampleCommand ? 'Copied command' : 'Copy run command'" :title="copiedCommand === selectedExampleCommand ? 'Copied' : 'Copy run command'" @click="copyCommand(selectedExampleCommand)">
+                <span aria-hidden="true" class="recipe-copy-icon" :class="{ copied: copiedCommand === selectedExampleCommand }"></span>
+              </button>
+            </div>
+          </header>
+          <div v-if="selectedExampleSlug" class="recipe-editor">
+            <p v-if="selectedExampleLoading" role="status">Loading example…</p>
+            <div v-else-if="selectedExampleFiles.length" class="recipe-source-editor">
+              <div class="recipe-file-tabs" role="group" aria-label="Example source files">
+                <button
+                  v-for="(file, index) in selectedExampleFiles"
+                  :key="file.name"
+                  type="button"
+                  :aria-pressed="selectedExampleFileIndex === index"
+                  :class="{ active: selectedExampleFileIndex === index }"
+                  :title="file.name"
+                  @click="selectedExampleFileIndex = index"
+                >{{ file.name.split('/').pop() }}</button>
+              </div>
+              <div
+                v-if="highlightedSource"
+                :key="selectedFile.name"
+                class="recipe-highlight"
+                v-html="highlightedSource"
+              ></div>
+              <pre v-else :key="selectedFile.name"><code>{{ selectedFile.source }}</code></pre>
+            </div>
+            <p v-else role="status">No source files found for this example.</p>
+          </div>
+          <template v-else>
+            <header class="recipe-heading" aria-live="polite">
+              <div class="recipe-title-row">
+                <h2>{{ selectedRecipe.title }}</h2>
+                <span v-if="selectedRecipe.experimental" class="recipe-badge">Experimental</span>
+              </div>
+              <p>{{ selectedRecipe.description }}</p>
+              <p class="recipe-run-label">Run this example from the repository root:</p>
+              <div class="recipe-command-block">
+                <code>{{ selectedRecipe.command }}</code>
+                <button type="button" :aria-label="copiedCommand === selectedRecipe.command ? 'Copied command' : 'Copy run command'" :title="copiedCommand === selectedRecipe.command ? 'Copied' : 'Copy run command'" @click="copyCommand(selectedRecipe.command)">
+                  <span aria-hidden="true" class="recipe-copy-icon" :class="{ copied: copiedCommand === selectedRecipe.command }"></span>
+                </button>
+              </div>
+            </header>
+
+            <div class="recipe-editor">
+              <div class="recipe-file-tabs" role="group" aria-label="Example source files">
+                <button
+                  v-for="(file, index) in selectedRecipe.files"
+                  :key="file.name"
+                  type="button"
+                  :aria-pressed="selectedFileIndex === index"
+                  :class="{ active: selectedFileIndex === index }"
+                  :title="file.name"
+                  @click="selectedFileIndex = index"
+                >{{ file.name.split('/').pop() }}</button>
+              </div>
+              <div
+                v-if="highlightedSource"
+                :key="selectedFile.name"
+                class="recipe-highlight"
+                v-html="highlightedSource"
+              ></div>
+              <pre v-else :key="selectedFile.name"><code>{{ selectedFile.source }}</code></pre>
+            </div>
+          </template>
         </template>
       </section>
     </div>
@@ -477,17 +627,18 @@ function parseExampleGroups(source) {
   line-height: 24px;
 }
 
-.more-example-group {
+.example-menu-group {
   margin-top: 10px;
 }
 
-.more-example-group h3 {
-  margin: 8px 0 4px;
-  color: var(--vp-c-text-3);
-  font-size: 0.72rem;
+.example-menu-group h2 {
+  margin: 0;
+  padding: 4px 0;
+  border: 0;
+  color: var(--vp-c-text-1);
+  font-size: 14px;
   font-weight: 700;
-  line-height: 20px;
-  text-transform: uppercase;
+  line-height: 24px;
 }
 
 .recipe-choice {
@@ -581,12 +732,83 @@ a.recipe-choice {
   line-height: 1.2;
 }
 
-.recipe-command {
-  overflow-wrap: anywhere;
+.recipe-run-label {
+  margin: 10px 0 0 !important;
+  font-size: 0.8rem;
+}
+
+.recipe-command-block {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+  font-family: var(--vp-font-family-mono);
   font-size: 0.84rem;
 }
 
+.recipe-command-block code {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.recipe-command-block button {
+  flex: 0 0 auto;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 5px;
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-2);
+  cursor: pointer;
+  font-family: var(--vp-font-family-base);
+  font-size: 0.72rem;
+}
+
+.recipe-copy-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  background-color: currentColor;
+  -webkit-mask: var(--vp-icon-copy) center / contain no-repeat;
+  mask: var(--vp-icon-copy) center / contain no-repeat;
+}
+
+.recipe-copy-icon.copied {
+  -webkit-mask-image: var(--vp-icon-copied);
+  mask-image: var(--vp-icon-copied);
+}
+
+.recipe-command-block button:hover {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+}
+
+.recipe-command-block button:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
+}
+
 .recipe-editor {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.recipe-source-editor {
   min-height: 0;
   flex: 1;
   display: flex;

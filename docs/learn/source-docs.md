@@ -1,31 +1,6 @@
-# Source documentation lookup
+---
+title: Guide moved
+search: false
+---
 
-`gpp doc` searches GPP declarations and displays their documentation without
-requiring you to open generated Go. It helps keep API discovery close to the
-source language, including for bundled packages.
-
-## Compare source lookup commands
-
-Go developers commonly use `go doc` for exported APIs. GPP provides a
-parallel command that understands `.gpp` declarations:
-
-::: code-group
-```sh [GPP]
-gpp doc gpp/http.Server
-```
-
-```sh [Go]
-go doc net/http.Server
-```
-:::
-
-Search by name or topic when you do not know the declaration path:
-
-```sh
-gpp doc string.TrimSpace
-gpp doc --search template
-gpp doc --json gpp/http.Server
-```
-
-Lookup uses GPP source documentation, so generated implementation names
-remain an internal compiler detail. See [source documentation in the tooling guide](/learn/tooling#detailed-guides).
+This guide has moved to [/guide/source-docs](/guide/source-docs).

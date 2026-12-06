@@ -7,61 +7,66 @@ const title = 'Write less. Do more.'
 const homeDescription = 'A superset of Go that helps you get more done and ship faster.'
 const siteDescription = 'A superset of Go with modern language features including classes, inheritance, generics, function overloading, named arguments, exceptions, extension methods, annotations, records, enums and more!'
 
-const learnSidebar = [
+const guideSidebar = [
   {
     text: 'Start here',
     items: [
-      { text: 'Installation', link: '/learn/installation' },
-      { text: 'Tooling', link: '/learn/tooling' }
+      { text: 'Installation', link: '/guide/installation' },
+      { text: 'Tooling', link: '/guide/tooling' }
     ]
   },
   {
     text: 'Language',
     items: [
-      { text: 'Classes', link: '/learn/classes' },
-      { text: 'Polymorphism', link: '/learn/polymorphism' },
-      { text: 'Overloading', link: '/learn/overloading' },
-      { text: 'Multiple inheritance', link: '/learn/multiple-inheritance' },
-      { text: 'Exception handling', link: '/learn/exceptions' },
-      { text: 'Extension methods', link: '/learn/extensions' },
-      { text: 'Static methods', link: '/learn/static-methods' },
-      { text: 'Named arguments and defaults', link: '/learn/named-arguments' },
-      { text: 'Anonymous structs', link: '/learn/structs' },
-      { text: 'Enums', link: '/learn/enums' },
-      { text: 'String interpolation', link: '/learn/interpolation' },
-      { text: 'Lambdas', link: '/learn/lambdas' },
-      { text: 'Regular expressions', link: '/learn/regular-expressions' },
-      { text: 'Safe access', link: '/learn/safe-access' },
-      { text: 'Lazy error fallback', link: '/learn/error-fallback' },
-      { text: 'Conditional expressions', link: '/learn/conditional-expressions' },
-      { text: 'Operators', link: '/learn/operators' },
-      { text: 'Annotations and introspection', link: '/learn/annotations' }
+      { text: 'Classes', link: '/guide/classes' },
+      { text: 'Polymorphism', link: '/guide/polymorphism' },
+      { text: 'Overloading', link: '/guide/overloading' },
+      { text: 'Multiple inheritance', link: '/guide/multiple-inheritance' },
+      { text: 'Exception handling', link: '/guide/exceptions' },
+      { text: 'Extension methods', link: '/guide/extensions' },
+      { text: 'Static methods', link: '/guide/static-methods' },
+      { text: 'Named arguments and defaults', link: '/guide/named-arguments' },
+      { text: 'Anonymous structs', link: '/guide/structs' },
+      { text: 'Enums', link: '/guide/enums' },
+      { text: 'String interpolation', link: '/guide/interpolation' },
+      { text: 'Lambdas', link: '/guide/lambdas' },
+      { text: 'Regular expressions', link: '/guide/regular-expressions' },
+      { text: 'Safe access', link: '/guide/safe-access' },
+      { text: 'Lazy error fallback', link: '/guide/error-fallback' },
+      { text: 'Conditional expressions', link: '/guide/conditional-expressions' },
+      { text: 'Operators', link: '/guide/operators' },
+      { text: 'Annotations and introspection', link: '/guide/annotations' },
+      { text: 'Serialization', link: '/guide/serialization' }
     ]
   },
   {
-    text: 'Build applications',
+    text: 'Standard Library',
     items: [
-      { text: 'Serialization', link: '/learn/serialization' },
-      { text: 'Typed templates', link: '/learn/templates' },
-      { text: 'Embedded assets', link: '/learn/embedded-assets' },
-      { text: 'HTTP servers and routes', link: '/learn/http' },
-      { text: 'OpenAPI, Swagger, and OAuth', link: '/learn/api-documentation' },
-      { text: 'Typed SQL queries', link: '/learn/sql' },
-      { text: 'ORM models', link: '/learn/orm' },
-      { text: 'Suite-based tests', link: '/learn/testing' },
-      { text: 'External template reloads', link: '/learn/template-reload' },
-      { text: 'Program exit hook', link: '/learn/at-exit' }
+      { text: 'Typed templates', link: '/guide/templates' },
+      { text: 'Embedded assets', link: '/guide/embedded-assets' },
+      { text: 'HTTP servers and routes', link: '/guide/http' },
+      { text: 'Typed SQL queries', link: '/guide/sql' },
+      { text: 'ORM models', link: '/guide/orm' },
+      { text: 'Suite-based tests', link: '/guide/testing' },
+      { text: 'External template reloads', link: '/guide/template-reload' }
     ]
   },
   {
-    text: 'Go and tooling',
+    text: 'Applications',
     items: [
-      { text: 'Go compatibility', link: '/learn/packages' },
-      { text: 'Go and GPP interop', link: '/learn/interop' },
-      { text: 'Project CLI', link: '/learn/project-cli' },
-      { text: 'Formatter', link: '/learn/formatter' },
-      { text: 'Source documentation', link: '/learn/source-docs' },
-      { text: 'Language server', link: '/learn/language-server' }
+      { text: 'OpenAPI, Swagger, and OAuth', link: '/guide/api-documentation' },
+      { text: 'Program exit hook', link: '/guide/at-exit' }
+    ]
+  },
+  {
+    text: 'Tooling',
+    items: [
+      { text: 'Go compatibility', link: '/guide/packages' },
+      { text: 'Go and GPP interop', link: '/guide/interop' },
+      { text: 'Project CLI', link: '/guide/project-cli' },
+      { text: 'Formatter', link: '/guide/formatter' },
+      { text: 'Source documentation', link: '/guide/source-docs' },
+      { text: 'Language server', link: '/guide/language-server' }
     ]
   }
 ]
@@ -80,9 +85,9 @@ const librarySidebar = [
         text: 'gpp/http',
         link: '/library/http',
         items: [
-          { text: 'Markdown blog', link: '/library/http#markdown-blog' },
-          { text: 'OpenAPI and Swagger UI', link: '/library/http#openapi-and-swagger-ui' },
-          { text: 'OAuth and OIDC', link: '/library/http#oauth-and-oidc' }
+          { text: 'Markdown blog', link: '/library/http/markdown-blog' },
+          { text: 'OpenAPI and Swagger UI', link: '/library/http/openapi-swagger' },
+          { text: 'OAuth and OIDC', link: '/library/http/oauth-oidc' }
         ]
       },
       {
@@ -110,7 +115,7 @@ const librarySidebar = [
   }
 ]
 
-const examplesIndex = readFileSync(fileURLToPath(new URL('../build/examples/index.md', import.meta.url)), 'utf8')
+const examplesIndex = readFileSync(fileURLToPath(new URL('./examples-source/index.md', import.meta.url)), 'utf8')
 const exampleGroups = parseExampleGroups(examplesIndex)
 
 function parseExampleGroups(source: string) {
@@ -124,7 +129,7 @@ function parseExampleGroups(source: string) {
       continue
     }
 
-    const match = line.match(/^- \[(.+?)\]\((\/build\/[^)]+)\)/)
+    const match = line.match(/^- \[(.+?)\]\((\/examples\/[^)]+)\)/)
     if (current && match) {
       current.examples.push({ title: match[1].replaceAll('`', ''), link: match[2] })
     }
@@ -133,25 +138,17 @@ function parseExampleGroups(source: string) {
   return result
 }
 
-const buildSidebar = [
+const examplesSidebar = [
   {
-    text: 'Build with GPP',
+    text: 'Examples',
     items: [
-      { text: 'Cookbook', link: '/build/' }
+      { text: 'Start here', link: '/examples/' },
     ]
   },
-  {
-    text: 'More examples',
-    collapsed: true,
-    items: [
-      { text: 'All runnable examples', link: '/build/examples/' },
-      ...exampleGroups.map((group) => ({
-        text: group.title,
-        collapsed: true,
-        items: group.examples.map((example) => ({ text: example.title, link: example.link }))
-      }))
-    ]
-  }
+  ...exampleGroups.map((group) => ({
+    text: group.title,
+    items: group.examples.map((example) => ({ text: example.title, link: example.link }))
+  }))
 ]
 
 const specificationsIndex = readFileSync(fileURLToPath(new URL('../reference/specifications.md', import.meta.url)), 'utf8')
@@ -195,6 +192,7 @@ const referenceSidebar = [
   {
     text: 'Reference',
     items: [
+      { text: 'Overview', link: '/reference/' },
       { text: 'Specifications', link: '/reference/specifications' },
       { text: 'Compiler architecture', link: '/reference/compiler-architecture' }
     ]
@@ -242,14 +240,22 @@ export default defineConfig({
     const relativePath = pageData.relativePath
       .replace(/(^|\/)index\.md$/, '$1')
       .replace(/\.md$/, '')
-    const pageUrl = new URL(relativePath, 'https://gpp.telga.in/').href
-    const pageTitle = relativePath ? (pageData.title ? `${pageData.title} | GPP` : title) : title
+    const redirectPath = relativePath.startsWith('learn/')
+      ? relativePath.replace(/^learn\//, 'guide/')
+      : undefined
+    const pageUrl = new URL(redirectPath ?? relativePath, 'https://gpp.telga.in/').href
+    const pageTitle = redirectPath
+      ? 'Guide | GPP'
+      : relativePath ? (pageData.title ? `${pageData.title} | GPP` : title) : title
     const description = relativePath
       ? pageData.description || siteDescription
       : homeDescription
     const imageUrl = banner
 
     return [
+      ...(redirectPath
+        ? [['meta', { 'http-equiv': 'refresh', content: `0;url=${pageUrl}` }], ['link', { rel: 'canonical', href: pageUrl }]]
+        : []),
       ['meta', { property: 'og:type', content: 'website' }],
       ['meta', { property: 'og:site_name', content: 'GPP' }],
       ['meta', { property: 'og:title', content: pageTitle }],
@@ -279,36 +285,26 @@ export default defineConfig({
     siteTitle: false,
     nav: [
       {
-        text: 'Learn',
-        link: '/learn/',
-        activeMatch: '^/learn/',
+        text: 'Guide',
+        link: '/guide/',
+        activeMatch: '^/guide/',
         items: [
-          { text: 'Installation', link: '/learn/installation' },
-          { text: 'Feature guides', link: '/learn/guides' },
-          { text: 'Tooling', link: '/learn/tooling' }
+          { text: 'Installation', link: '/guide/installation' },
+          { text: 'Feature guides', link: '/guide/guides' },
+          { text: 'Tooling', link: '/guide/tooling' }
         ]
       },
       {
-        text: 'Build',
-        link: '/build/',
-        activeMatch: '^/build/',
-        items: [
-          { text: 'More examples', link: '/build/examples/' }
-        ]
+        text: 'Examples',
+        link: '/examples/',
+        activeMatch: '^/examples/'
       },
-      { text: 'Library', link: '/library/' },
-      {
-        text: 'Reference',
-        link: '/reference/specifications',
-        activeMatch: '^/reference/',
-        items: [
-          { text: 'Specifications', link: '/reference/specifications' },
-          { text: 'Compiler architecture', link: '/reference/compiler-architecture' }
-        ]
-      },
+      { text: 'Library', link: '/library/', activeMatch: '^/library/' },
       {
         text: 'More',
+        activeMatch: '^/reference/',
         items: [
+          { text: 'Reference', link: '/reference/' },
           { text: 'Changelog', link: 'https://github.com/telgatech/gpp/blob/main/CHANGELOG.md' },
           { text: 'About', link: '/about' }
         ]
@@ -316,9 +312,8 @@ export default defineConfig({
     ],
     sidebar: {
       '/library/': librarySidebar,
-      '/learn/': learnSidebar,
-      '/build/': buildSidebar,
-      '/build/examples/': buildSidebar,
+      '/guide/': guideSidebar,
+      '/examples/': examplesSidebar,
       '/reference/': referenceSidebar
     },
     outline: 'deep',
@@ -328,9 +323,72 @@ export default defineConfig({
     search: {
       provider: 'local',
       options: {
+        _render(src, env, md) {
+          const html = md.render(src, env)
+          if (env.frontmatter?.search === false) return ''
+          if (!env.relativePath.startsWith('examples/')) return html
+
+          const title = env.frontmatter?.title
+          if (typeof title !== 'string') return html
+
+          // Example pages render through a Vue component, so index their frontmatter title explicitly.
+          return `${md.render(`# ${title}`)}${html}`
+        },
         miniSearch: {
           options: {
             tokenize: (text: string) => text.match(/\?\?|[\p{L}\p{N}_]+/gu) ?? []
+          },
+          _splitIntoSections(file: string, html: string) {
+            const pathParts = file.replaceAll('\\', '/').split('/')
+            const sectionName = pathParts.find((part) => ['examples', 'guide', 'library', 'reference'].includes(part))
+            const area = ({
+              examples: 'Examples',
+              guide: 'Guide',
+              library: 'Library',
+              reference: 'Reference'
+            } as Record<string, string>)[sectionName ?? '']
+            const sections = html.split(/<h(\d*).*?>(.*?<a.*? href="#.*?".*?>.*?<\/a>)<\/h\1>/gi)
+            sections.shift()
+
+            const results: { anchor: string; titles: string[]; text: string }[] = []
+            let parentTitles: string[] = []
+            for (let index = 0; index < sections.length; index += 3) {
+              const level = Number.parseInt(sections[index], 10) - 1
+              const heading = sections[index + 1]
+              const headingContent = heading.match(/(.*?)<a.*? href="#(.*?)".*?>.*?<\/a>/i)
+              const title = (headingContent?.[1] ?? '').replace(/<[^>]*>/g, '').trim()
+              const anchor = headingContent?.[2] ?? ''
+              const text = (sections[index + 2] ?? '').replace(/<[^>]*>/g, '')
+              if (!title || !text) continue
+
+              let titles = parentTitles.slice(0, level)
+              titles[level] = title
+              titles = titles.filter(Boolean)
+              if (area && titles[0] !== area) titles.unshift(area)
+              results.push({ anchor, titles, text })
+
+              if (level === 0) parentTitles = [title]
+              else parentTitles[level] = title
+            }
+            return results
+          },
+          searchOptions: {
+            filter: (result: { id: string }) => {
+              const selectedArea = (globalThis as typeof globalThis & { __gppSearchArea?: string }).__gppSearchArea ?? 'all'
+              if (selectedArea === 'all') return true
+
+              const section = result.id.split('#')[0].split('/').filter(Boolean)[0]
+              return section === selectedArea
+            },
+            boostDocument: (documentId: string) => {
+              const path = documentId.split('#')[0]
+              // Apply large tier gaps so section priority dominates text relevance.
+              if (path.startsWith('/examples/')) return 1_000_000_000_000
+              if (path.startsWith('/guide/')) return 1_000_000_000
+              if (path.startsWith('/library/')) return 1_000_000
+              if (path.startsWith('/reference/')) return 1_000
+              return 1
+            }
           }
         }
       }

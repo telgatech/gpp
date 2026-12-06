@@ -157,5 +157,5 @@ connection or transaction.
 ## Further reading
 
 - [ORM specification](/reference/specifications/std.orm)
-- [ORM feature guide](/learn/orm)
+- [ORM feature guide](/guide/orm)
 - [Runnable example](https://github.com/telgatech/gpp/blob/main/build/examples/orm.gpp)

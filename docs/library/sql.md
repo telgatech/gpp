@@ -60,6 +60,6 @@ the same field, the query returns an error.
 The destination-based `Get` and `Select` overloads are deprecated. Use a type
 argument to make a full-SQL result shape explicit.
 
-The [typed SQL feature guide](/learn/sql) covers struct mapping and pointer
+The [typed SQL feature guide](/guide/sql) covers struct mapping and pointer
 results. See the [SQL package specification](/reference/specifications/std.sql)
 for the full API contract.

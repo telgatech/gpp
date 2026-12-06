@@ -71,6 +71,8 @@ The examples cover:
   Query filters use numbered `$1`, `$2`, ... placeholders shared by SQLite and
   PostgreSQL. Generic scalar and struct SQL results are demonstrated in
   `sql.gpp`.
+- `http_basic.gpp` — a small HTTP server with one annotated GET route that
+  returns a plain text response.
 - `sql.gpp` — direct full-SQL access through `gpp/sql`, with typed scalar and
   struct results, the shared `Executor` interface, and queries through both a
   database handle and an active transaction.
@@ -127,7 +129,7 @@ The examples cover:
   captures through `match.Items` and named capture fields.
 - `interop/` — side-by-side compilation in both directions: GPP calling
   handwritten Go functions and handwritten Go importing generated GPP code.
-- `http.gpp` — the bundled `gpp/http` module with an inherited server,
+- `http.gpp` — an advanced example of the bundled `gpp/http` module with an inherited server,
   annotated HTTP and WebSocket handlers, path parameters, status-aware JSON and text responses,
   standard `html/template` views selected by name or `{id}` path pattern,
   custom error templates, request context values, lifecycle hooks, graceful

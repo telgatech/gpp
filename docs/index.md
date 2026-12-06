@@ -11,7 +11,7 @@ hero:
       link: "#language-tour"
     - theme: alt
       text: Get started
-      link: /learn/installation
+      link: /guide/installation
 ---
 
 <script setup>
@@ -29,7 +29,7 @@ const latestChanges = [
     date: '2026-11-05',
     title: 'Typed database queries',
     description: 'Use gpp/sql for typed scalar and struct queries, and gpp/orm for model-based persistence.',
-    link: '/learn/sql',
+    link: '/guide/sql',
   },
 ]
 const activeLatestChange = ref(0)
@@ -101,12 +101,12 @@ type="button"
 
 <details>
 <summary>How does GPP work with Go?</summary>
-<p>GPP lowers to ordinary Go, so projects can use existing Go packages and interoperate with Go code. Compile <code>.gpp</code> files with the <code>gpp</code> CLI; the Go toolchain then builds and runs the generated Go. <a href="/learn/installation">Install GPP</a> or browse the <a href="/build/examples/">complete examples</a>.</p>
+<p>GPP lowers to ordinary Go, so projects can use existing Go packages and interoperate with Go code. Compile <code>.gpp</code> files with the <code>gpp</code> CLI; the Go toolchain then builds and runs the generated Go. <a href="/guide/installation">Install GPP</a> or browse the <a href="/examples/">complete examples</a>.</p>
 </details>
 
 <details>
 <summary>Can I adopt GPP gradually?</summary>
-<p>Yes. Start with familiar Go syntax and compile <code>.go</code> files with <code>gpp run</code>. Add GPP features like classes or named arguments when they help, and keep existing Go code alongside it. See <a href="/learn/interop">how Go and GPP work together</a>.</p>
+<p>Yes. Start with familiar Go syntax and compile <code>.go</code> files with <code>gpp run</code>. Add GPP features like classes or named arguments when they help, and keep existing Go code alongside it. See <a href="/guide/interop">how Go and GPP work together</a>.</p>
 </details>
 
 <details>
@@ -137,7 +137,7 @@ type="button"
 
 <details>
 <summary>How can I try GPP?</summary>
-<p>Follow the <a href="/learn/installation">installation guide</a> to install GPP and create your first project.</p>
+<p>Follow the <a href="/guide/installation">installation guide</a> to install GPP and create your first project.</p>
 </details>
 
 </div>
@@ -148,5 +148,5 @@ type="button"
 <h2>Build your first project</h2>
 <p>Installing GPP is easy, and if you know Go, we think you’ll pick up the essentials in an afternoon!</p>
 </div>
-<a href="/learn/installation">Get started <span aria-hidden="true">→</span></a>
+<a href="/guide/installation">Get started <span aria-hidden="true">→</span></a>
 </footer>

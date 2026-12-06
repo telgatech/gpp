@@ -207,5 +207,5 @@ operations do not return errors for empty reads or removals. Values are copied
 using normal Go assignment semantics, so containers do not deep-copy pointers,
 slices, maps, or other referenced values inside an element.
 
-The runnable example in [the Build section](/build/examples/containers-gpp)
+The runnable example in [Examples](/examples/containers-gpp)
 shows each type in use.

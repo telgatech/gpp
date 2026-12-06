@@ -7,16 +7,16 @@ Use the guides and examples below as the primary source for writing GPP code. GP
 ## Start here
 
 - [README](README.md): project overview, installation, and command reference.
-- [Installation](docs/learn/installation.md): install GPP and create a project.
-- [Feature guides](docs/learn/guides.md): language and application features.
+- [Installation](docs/guide/installation.md): install GPP and create a project.
+- [Feature guides](docs/guide/guides.md): language and application features.
 - [Standard library guide](docs/library/index.md): GPP library packages.
-- [Tooling guide](docs/learn/tooling.md): formatting, import repair, tests, docs, and LSP.
+- [Tooling guide](docs/guide/tooling.md): formatting, import repair, tests, docs, and LSP.
 
 ## Features and examples
 
-- [Feature index](docs/learn/guides.md): supported language and runtime features.
+- [Feature index](docs/guide/guides.md): supported language and runtime features.
 - [Examples index](examples/README.md): runnable examples.
-- [Go and GPP interop](docs/learn/interop.md): sharing a project with native Go files.
+- [Go and GPP interop](docs/guide/interop.md): sharing a project with native Go files.
 - [Modules and packages](spec/modules.md): package and module behavior.
 
 ## Common library guides

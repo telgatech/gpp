@@ -1,5 +1,5 @@
 ---
-title: "Build a todo application"
+title: "Advanced HTTP server"
 sidebar: false
 aside: false
 ---
@@ -8,4 +8,4 @@ aside: false
 import Cookbook from '../.vitepress/theme/Cookbook.vue'
 </script>
 
-<Cookbook initial-topic="todo-application" />
+<Cookbook initial-topic="http-gpp" />

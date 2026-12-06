@@ -195,93 +195,6 @@ a handler. Custom `_authorize` policies can grant domain-specific access that
 does not appear in `Roles`. See [Accounts](#accounts) for sign-up, sessions, and
 role policy.
 
-## Markdown blog
-
-Mount `http.Blog(contentDir)` to serve Markdown posts without writing route
-handlers. The mount address sets the blog URL base; named constructor arguments
-configure the site title, canonical base URL, stylesheet URL, and number of
-posts per page:
-
-```gpp
-class App : http.Server {
-    func _afterInit() {
-        this.Mount(http.Blog(
-            contentDir: "./content",
-            title: "Northstar Journal",
-            baseURL: "https://example.com",
-            stylesheet: "/blog.css",
-            pageSize: 10
-        ), "/blog")
-    }
-}
-
-App(PublicDir: "./public", TemplateFiles: []string{"templates/blog.html"}).Listen(8080)
-```
-
-Each `.md` file directly inside the content directory starts with YAML
-frontmatter. `title` is required; `date`, `slug`, `author`, `tags`,
-`description`, `image`, `imageAlt`, and `draft` are optional. `image` should be
-a browser-accessible URL, such as a path served by `http.Files`. When present,
-it is available to custom templates and appears on built-in pages and in Open
-Graph metadata. `imageAlt` supplies accessible text and defaults to the post
-title. A missing slug is derived from the title, and a missing date uses the
-file modification time:
-
-```yaml
----
-title: Building with GPP
-date: 2026-11-25
-author: Ada Lovelace
-image: /building-with-gpp.png
-imageAlt: A blue illustration representing a new direction for the project.
-tags:
-  - gpp
-  - language
-description: A short summary for search results and social previews.
----
-
-Markdown content goes here.
-```
-
-The blog serves `/blog/`, `/blog/{slug}`, `/blog/search?q=...`,
-`/blog/authors/{author}`, `/blog/tags/{tag}`, and `/blog/sitemap.xml`. Search
-matches post titles, descriptions, authors, tags, and Markdown source. Listing
-pages are paginated using `pageSize`. Drafts are omitted. Posts are loaded and
-indexed when the server starts; restart the server after changing content.
-`baseURL` must be an absolute HTTP or HTTPS URL and is used for canonical and
-sitemap links. Serve the `stylesheet` URL through `http.Files` or another route;
-use a trailing slash for a directory mount such as `http.Files("/assets/", "./public")`.
-Pages include canonical links and Open Graph title/description metadata;
-Markdown is rendered with raw HTML disabled.
-
-### Blog templates
-
-Blog routes use the server's `Template` or `TemplateFiles` set when a template
-matches the request path. Define route templates such as `/blog`,
-`/blog/{slug}`, `/blog/search`, `/blog/authors/{author}`, and
-`/blog/tags/{tag}`; they receive an `http.BlogPage` value. Named partials in the
-same template set can provide the site's shared header, navigation, and footer.
-If no route template matches, Blog uses its built-in plain HTML page. A
-stylesheet is linked only when the `stylesheet` option is set.
-
-`BlogPage` exposes `Kind` (`index`, `post`, `search`, `author`, or `tag`),
-`BasePath`, `BaseURL`, `SiteTitle`, `Stylesheet`, `Title`, `Description`,
-`CanonicalURL`, `Query`, `Post`, `Posts`, `Page`, `PageSize`, `Total`,
-`PreviousURL`, and `NextURL`.
-`BlogPost` exposes article fields including `Title`, `Date`, `Slug`, `Author`,
-`AuthorURL`, `Tags`, `Description`, `Image`, `ImageAlt`, and rendered `Body`.
-Index entries use `BlogPostSummary`, with `BlogTag` values for tag names and
-URLs. The example demonstrates a responsive card grid with optional cover
-images on listings and article pages.
-The [blog example template](https://github.com/telgatech/gpp/blob/main/build/examples/blog/templates/blog.html)
-shows shared site header and footer templates around all five blog page types.
-
-Run the [blog example](https://github.com/telgatech/gpp/tree/main/build/examples/blog)
-from the repository root with `(cd examples/blog && gpp run .)`. Its two posts
-demonstrate generated author and tag archives as well as search. `gpp run`
-executes the application with the caller's working directory, so relative
-content directories resolve as expected.
-
 ## Bind handler parameters
 
 Put `*http.Context` first, then annotate each request value you want injected.
@@ -364,7 +277,7 @@ data string. Pass nil to omit an ID or retry field; pass a pointer to an empty
 ID to reset the client's last event ID. A retry delay below zero is rejected.
 SSE is normally a GET endpoint for browser `EventSource` clients. See the
 [Server-Sent Events specification](/reference/specifications/std.http.sse)
-and [runnable example](/build/examples/sse-gpp).
+and [runnable example](/examples/sse-gpp).
 
 ## WebSocket handlers
 
@@ -601,67 +514,6 @@ connections keep the server span open for the lifetime of the connection.
 
 The mountable Accounts service is experimental and lives in [`gpp/exp/http`](./exp-http). It works with this package’s `http.Server`, `http.Context`, and `http.Auth` annotation. See the [Accounts guide](./exp-http#accounts) for setup and hooks.
 
-## OAuth and OIDC
-
-OAuth 2.0 lets an application delegate authorization to an identity provider. OpenID Connect (OIDC) adds a standard identity layer to OAuth, so an application can receive a verified user identity as part of sign-in. `http.OAuth(...)` declares the provider once; `gpp/http` then creates the login and callback routes and runs the protocol flow.
-
-For a built-in provider, the annotation supplies the provider's issuer and defaults:
-
-```go
-class App : http.Server @{
-	http.OAuth(http.OAuthProvider.Google)
-} {
-	func _oauthLogin(ctx *http.Context, identity http.OAuthIdentity) error {
-		user := findOrCreateUser(identity.Provider, identity.ID, identity.Email)
-		session := createSession(user)
-		setSessionCookie(ctx.Response, session)
-		ctx.Redirect("/", 302)
-		return nil
-	}
-
-	func _oauthError(ctx *http.Context, provider string, err error) {
-		logOAuthFailure(provider, err)
-		ctx.Redirect("/login?failed=1", 302)
-	}
-}
-```
-
-The provider configuration automatically reserves these routes:
-
-| Route | What happens |
-| --- | --- |
-| `GET /auth/google` | Starts login, creates temporary state and PKCE values, adds an OIDC nonce when needed, and redirects the browser to Google. |
-| `GET /auth/google/callback` | Checks the returned state, exchanges the authorization code, validates tokens and identity data, then calls `_oauthLogin` or `_oauthLoginWithToken`. |
-
-The runtime also handles provider metadata discovery and callback URL construction. Its state cookie is temporary and protected with `HttpOnly`, `SameSite=Lax`, and `Secure` when the request is HTTPS. Set both credential variables for the selected provider in the service environment; the app reports a configuration error if either is missing.
-
-| Built-in provider | Client ID variable | Client secret variable |
-| --- | --- | --- |
-| Google | `GOOGLE_CLIENT_ID` | `GOOGLE_CLIENT_SECRET` |
-| Facebook | `FACEBOOK_CLIENT_ID` | `FACEBOOK_CLIENT_SECRET` |
-| GitHub | `GITHUB_CLIENT_ID` | `GITHUB_CLIENT_SECRET` |
-| Microsoft | `MICROSOFT_CLIENT_ID` | `MICROSOFT_CLIENT_SECRET` |
-| Apple | `APPLE_CLIENT_ID` | `APPLE_CLIENT_SECRET` |
-
-Keep the secret in your deployment's secret manager or environment configuration, not in source control.
-
-You can request additional scopes or configure an issuer that is not one of the built-in providers:
-
-```go
-class App : http.Server @{
-	http.OAuth(
-		"company",
-		"https://identity.example.com",
-		"COMPANY_CLIENT_ID",
-		"COMPANY_CLIENT_SECRET",
-		"openid",
-		"email",
-	)
-} {}
-```
-
-The `_oauthLogin` hook receives the normalized identity. Apps that need provider credentials can implement `_oauthLoginWithToken` instead; the framework calls that hook in place of `_oauthLogin`. `_oauthError` is the place to log or customize a failed login response. The library handles the protocol plumbing, while the application still decides whether the person maps to a local account, whether to create or link that account, how to establish its session, and what permissions the user receives. OAuth sign-in alone does not protect unrelated routes; apply application authorization through your session middleware or handler checks.
-
 ## Templates and error pages
 
 `http.Server` accepts either a pre-parsed `Template *html/template.Template`
@@ -748,46 +600,6 @@ class App : http.Server {
 
 The default signal path uses a ten-second context. For tests or application-controlled termination, call `app.Shutdown(ctx)` directly.
 
-## OpenAPI and Swagger UI
-
-OpenAPI and Swagger solve related but different problems. OpenAPI is a machine-readable contract describing an API's paths, HTTP methods, inputs, and responses. It can be consumed by API clients, validators, documentation tools, and code generators. Swagger UI is a browser application that reads that contract and lets a developer explore and call the API.
-
-`http.OpenAPI` and `http.Swagger` add two documentation endpoints; they do not rewrite or capture the application's routes. The OpenAPI endpoint serves JSON, and Swagger UI is an HTML page that loads that document. OpenAPI currently includes only routes whose `http.RequestBody` or `http.ResponseBody` declares a JSON media type. This keeps server-rendered HTML pages available through the same server without listing them as API operations. The application routes continue to serve normally.
-
-Route inclusion is based on the declared media type: a route appears in OpenAPI when at least one `http.RequestBody` or `http.ResponseBody` uses a JSON media type, such as `application/json` or `application/problem+json`. `http.ResponseBody` contributes its status, description, schema, and example to the OpenAPI response; Swagger UI then displays that generated contract. `http.Summary`, `http.Description`, and `http.Tags` alone do not include a route. For an HTML page or form route, omit `http.ResponseBody` unless you are documenting a JSON response; the route still works, but it stays out of the API document. A non-JSON example such as `text/html` does not qualify the route for inclusion.
-
-The server's `http.Prefix` applies to server routes and its documentation endpoints. A mountable class's prefix and mount address apply to that group's routes and documentation endpoints. If HTML pages should live at `/` while JSON routes and docs live under `/api`, put the documentation annotations on the API mountable and mount it at `/api`.
-
-Add `http.Swagger` to serve the bundled Swagger UI, configured to load that endpoint:
-
-```go
-class App : http.Server @{
-	http.OpenAPI,
-	http.Swagger
-} {
-	func Health(ctx *http.Context) error @{
-		http.GET("/health"),
-		http.Summary("Check service health"),
-		http.Description("Reports whether the service is available."),
-		http.Tags("Health"),
-		http.ResponseBody(200, "Service is healthy", "application/json", struct(OK: true))
-	} {
-		return ctx.JSON(struct(OK: true))
-	}
-}
-```
-
-Starting this app automatically exposes:
-
-| Endpoint | What it provides |
-| --- | --- |
-| `GET /openapi.json` | An OpenAPI 3.0.3 description of routes that declare a JSON request or response contract |
-| `/swagger` | The bundled Swagger UI, already configured to load this server's OpenAPI document |
-
-Operation annotations such as `http.Summary`, `http.Description`, `http.Tags`, `http.RequestBody`, and `http.ResponseBody` give Swagger UI useful guidance about each JSON route, its inputs, and its responses. Request and response examples give the UI concrete payloads to display. `http.RequestBody` documents the shape of a body decoded by the handler; it does not bind or decode the request at runtime. Swagger UI turns the generated contract into an interactive **Try it out** page: select an operation, fill in its documented inputs, submit it to the running service, and inspect the response. There is no handwritten JSON/YAML contract to keep synchronized, no manually registered documentation route, and no Swagger client code or assets to install. Custom paths are available through `http.OpenAPI("/spec.json")` and `http.Swagger("/docs")`; Swagger requires OpenAPI to be enabled.
-
-The UI is served locally from the GPP package, so a service does not need to download its Swagger assets from a CDN at runtime. `Try it out` sends real requests to the running service; it does not mock handler behavior or validate that application logic matches every declared schema. Add the annotations once, and the route inventory, API description, and interactive explorer stay connected without handwritten spec endpoints, browser setup, or bundled UI code that could otherwise grow into hundreds or thousands of lines.
-
 ## Further reading
 
 - [HTTP specification](/reference/specifications/std.http)
@@ -797,4 +609,4 @@ The UI is served locally from the GPP package, so a service does not need to dow
 - [OpenAPI and Swagger](/reference/specifications/openapi-swagger)
 - [OAuth/OIDC](/reference/specifications/http.oauth)
 - [HTTP template integration](/reference/specifications/tpl.http)
-- [HTTP feature guide](/learn/http)
+- [HTTP feature guide](/guide/http)

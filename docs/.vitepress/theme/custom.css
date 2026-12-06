@@ -9,6 +9,41 @@
   --vp-layout-top-height: 40px;
 }
 
+.gpp-search-area-filter-controller {
+  display: none;
+}
+
+.gpp-search-area-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: -4px;
+}
+
+.gpp-search-area-filters button {
+  min-height: 22px;
+  padding: 0 10px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 999px;
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-2);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.gpp-search-area-filters button:hover,
+.gpp-search-area-filters button[aria-pressed='true'] {
+  border-color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
+}
+
+.gpp-search-area-filters button:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
+}
+
 .early-release-banner {
   position: fixed;
   inset: 0 0 auto;

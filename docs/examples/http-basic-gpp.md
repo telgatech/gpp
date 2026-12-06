@@ -8,4 +8,4 @@ aside: false
 import Cookbook from '../.vitepress/theme/Cookbook.vue'
 </script>
 
-<Cookbook initial-topic="http-gpp" />
+<Cookbook initial-topic="http-basic-gpp" />

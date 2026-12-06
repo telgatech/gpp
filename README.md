@@ -23,89 +23,89 @@ feature with examples.
 
 ### Language features
 
-- **[Classes](docs/learn/classes.md)** — Group fields and methods around an
+- **[Classes](docs/guide/classes.md)** — Group fields and methods around an
   implicit `this`, with concise construction and generated Go structs.
-- **[Static methods](docs/learn/static-methods.md)** — Put
+- **[Static methods](docs/guide/static-methods.md)** — Put
   type-level operations on a class and provide named ways to construct values.
-- **[Polymorphism](docs/learn/polymorphism.md)** — Use class values through
+- **[Polymorphism](docs/guide/polymorphism.md)** — Use class values through
   compatible base types and interfaces, including when calling methods.
-- **[Class inheritance](docs/learn/multiple-inheritance.md)** — Compose
+- **[Class inheritance](docs/guide/multiple-inheritance.md)** — Compose
   behavior from multiple base classes, with qualified access when members conflict.
-- **[Overloaded functions](docs/learn/overloading.md)** — Reuse a function or method
+- **[Overloaded functions](docs/guide/overloading.md)** — Reuse a function or method
   name for different arities and statically distinguishable argument types.
-- **[Named arguments and defaults](docs/learn/named-arguments.md)** — Make
+- **[Named arguments and defaults](docs/guide/named-arguments.md)** — Make
   call sites clearer and omit arguments that have a declared default.
-- **[Anonymous structs](docs/learn/structs.md)** — Pass composite values
+- **[Anonymous structs](docs/guide/structs.md)** — Pass composite values
   without declaring one-off structs for every function boundary.
-- **[Enums](docs/learn/enums.md)** — Define typed value sets with validation,
+- **[Enums](docs/guide/enums.md)** — Define typed value sets with validation,
   ordered members, and exhaustive switch checking.
 - **[Generic classes and functions](spec/generic-classes.md)** — Reuse
   type-safe classes and functions across value types, with Go-compatible type
   constraints and explicit constructor type arguments.
-- **[Lambdas and the prelude](docs/learn/lambdas.md)** — Write concise
+- **[Lambdas and the prelude](docs/guide/lambdas.md)** — Write concise
   functions and use familiar collection, string, and map helpers.
 - **[Typed slices and arrays](docs/reference/specifications/slice-array-literals.md)** —
   Declare slices, nested slices, fixed arrays, and empty slices with their type
   written once.
-- **[Extension methods](docs/learn/extensions.md)** — Add compile-time
+- **[Extension methods](docs/guide/extensions.md)** — Add compile-time
   methods to existing types, including several types in one extension block.
-- **[String interpolation](docs/learn/interpolation.md)** — Embed values in
+- **[String interpolation](docs/guide/interpolation.md)** — Embed values in
   double-quoted strings, with formatting and `String()` support. Raw strings
   retain their literal Go behavior.
-- **[Regular expressions](docs/learn/regular-expressions.md)** — Compile
+- **[Regular expressions](docs/guide/regular-expressions.md)** — Compile
   and use regular expressions through concise prelude helpers.
-- **[Safe access](docs/learn/safe-access.md)** — Use `?.` to access members
+- **[Safe access](docs/guide/safe-access.md)** — Use `?.` to access members
   of nullable class values without repeating explicit nil checks.
-- **[Error fallback](docs/learn/error-fallback.md)** — Use `??` to
+- **[Error fallback](docs/guide/error-fallback.md)** — Use `??` to
   evaluate a fallback only when the value on its left is absent or erroneous.
-- **[Exception handling](docs/learn/exceptions.md)** — Keep Go-style error
+- **[Exception handling](docs/guide/exceptions.md)** — Keep Go-style error
   values while adding `throw`, `try`, typed `catch`, and `finally` syntax.
-- **[Annotations and introspection](docs/learn/annotations.md)** — Declare
+- **[Annotations and introspection](docs/guide/annotations.md)** — Declare
   typed metadata, validate its targets, and inspect it at runtime.
-- **[Program exit hook](docs/learn/at-exit.md)** — Register `atExit` work
+- **[Program exit hook](docs/guide/at-exit.md)** — Register `atExit` work
   that runs during normal program shutdown.
 
 ### Application features and standard library
 
-- **[Serialization](docs/learn/serialization.md)** — Generate JSON, YAML,
+- **[Serialization](docs/guide/serialization.md)** — Generate JSON, YAML,
   and GOB conversion methods from class annotations and field metadata;
   subclasses inherit serialization.
-- **[HTTP servers and routes](docs/learn/http.md)** — Build servers with
+- **[HTTP servers and routes](docs/guide/http.md)** — Build servers with
   annotated routing, request binding, middleware, and lifecycle hooks.
-- **[OpenAPI, Swagger, and OAuth](docs/learn/api-documentation.md)** —
+- **[OpenAPI, Swagger, and OAuth](docs/guide/api-documentation.md)** —
   Generate API documentation and interactive Swagger UI, with OAuth/OIDC support.
-- **[Strongly typed result sets](docs/learn/sql.md)** — Return scalars, anonymous or
+- **[Strongly typed result sets](docs/guide/sql.md)** — Return scalars, anonymous or
   named structs, or models from full SQL statements.
-- **[ORM models](docs/learn/orm.md)** — Map annotated models to tables and
+- **[ORM models](docs/guide/orm.md)** — Map annotated models to tables and
   use model-oriented queries and persistence hooks.
-- **[Embedded assets](docs/learn/embedded-assets.md)** — Include files and
+- **[Embedded assets](docs/guide/embedded-assets.md)** — Include files and
   directories in the program through source-level declarations.
 - **[Cron scheduling](docs/library/cron.md)** — Schedule
   annotated functions or dynamic jobs with explicit start and stop controls.
 - **[Experimental packages](docs/library/exp.md)** — Explore a mountable
   Accounts service with email and TOTP two-factor authentication, an HTTP
   client, and a durable background queue.
-- **[Suite-based tests](docs/learn/testing.md)** — Organize tests into
+- **[Suite-based tests](docs/guide/testing.md)** — Organize tests into
   suites, methods, and annotations, then run them through `gpp test`.
-- **[Typed templates](docs/learn/templates.md)** — Define HTML/XML templates
+- **[Typed templates](docs/guide/templates.md)** — Define HTML/XML templates
   as functions and render them with Go's `html/template` protections.
-- **[External template reloads](docs/learn/template-reload.md)** — Reload
+- **[External template reloads](docs/guide/template-reload.md)** — Reload
   `.gpp.tpl` files during development without rebuilding the server.
 
 ### Go compatibility and tooling
 
-- **[Go compatibility](docs/learn/packages.md)** — Use ordinary Go imports
+- **[Go compatibility](docs/guide/packages.md)** — Use ordinary Go imports
   and dotted GPP packages mapped to module paths; standalone programs can omit
   `package main`.
-- **[Go and GPP interop](docs/learn/interop.md)** — Call Go from GPP
+- **[Go and GPP interop](docs/guide/interop.md)** — Call Go from GPP
   and GPP from Go while compiling both languages in one project.
-- **[Project CLI](docs/learn/project-cli.md)** — Initialize, build, and run
+- **[Project CLI](docs/guide/project-cli.md)** — Initialize, build, and run
   GPP projects while keeping generated Go in a system-cache workspace.
-- **[Formatter](docs/learn/formatter.md)** — Format GPP syntax consistently
+- **[Formatter](docs/guide/formatter.md)** — Format GPP syntax consistently
   and check formatting in CI.
-- **[Source documentation](docs/learn/source-docs.md)** — Read declarations
+- **[Source documentation](docs/guide/source-docs.md)** — Read declarations
   and API documentation directly from GPP source.
-- **[Language server](docs/learn/language-server.md)** — Get editor
+- **[Language server](docs/guide/language-server.md)** — Get editor
   diagnostics, completion, navigation, semantic highlighting, and quick fixes.
 
 ### Visual Studio Code

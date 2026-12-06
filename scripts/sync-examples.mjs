@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const sourceDir = path.join(root, 'examples')
-const destinationDir = path.join(root, 'docs', 'build', 'examples')
+const destinationDir = path.join(root, 'docs', '.vitepress', 'examples-source')
 
 const readme = await readFile(path.join(sourceDir, 'README.md'), 'utf8')
 const descriptions = new Map()
@@ -52,7 +52,8 @@ const exampleTitles = new Map([
   ['generics.gpp', 'Generics'],
   ['hello.gpp', 'Hello, GPP'],
   ['html_template.gpp', 'HTML templates'],
-  ['http.gpp', 'HTTP server'],
+  ['http_basic.gpp', 'HTTP server'],
+  ['http.gpp', 'Advanced HTTP server'],
   ['imports.gpp', 'Go imports'],
   ['inheritance.gpp', 'Multiple inheritance'],
   ['init_constructors.gpp', 'Constructor overloading'],
@@ -85,8 +86,6 @@ const exampleTitles = new Map([
 ])
 
 const cookbookRecipeTopics = new Map([
-  ['http-server', 'Build an HTTP server'],
-  ['todo-application', 'Build a todo application'],
   ['typed-resultsets', 'Strongly typed result sets'],
   ['user-accounts', 'Add user accounts'],
   ['markdown-blog', 'Add a Markdown blog'],
@@ -109,6 +108,13 @@ const cookbookRecipeTopics = new Map([
 
 function slug(value) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+}
+
+function titleFromFile(file) {
+  return file
+    .replace(/\.gpp$/, '')
+    .replace(/[._-]+/g, ' ')
+    .replace(/\b\w/g, (letter) => letter.toUpperCase())
 }
 
 function codeFence(source, language) {
@@ -150,15 +156,15 @@ async function writeCookbookTopicPage(topic, title) {
     `<Cookbook initial-topic="${topic}" />`,
     '',
   ].join('\n')
-  await writeFile(path.join(root, 'docs', 'build', `${topic}.md`), page)
+  await writeFile(path.join(root, 'docs', 'examples', `${topic}.md`), page)
 }
 
 async function clearCookbookTopicPages() {
-  const buildDir = path.join(root, 'docs', 'build')
-  for (const name of await readdir(buildDir)) {
+  const examplesDir = path.join(root, 'docs', 'examples')
+  for (const name of await readdir(examplesDir)) {
     if (!name.endsWith('.md') || name === 'index.md') continue
-    const page = await readFile(path.join(buildDir, name), 'utf8')
-    if (page.includes('<Cookbook initial-topic=')) await rm(path.join(buildDir, name))
+    const page = await readFile(path.join(examplesDir, name), 'utf8')
+    if (page.includes('<Cookbook initial-topic=')) await rm(path.join(examplesDir, name))
   }
 }
 
@@ -176,10 +182,8 @@ for (const file of rootFiles) {
   const relatedDescription = extra.length
     ? ` The page also includes its companion resource files: ${extra.map((name) => `\`${name}\``).join(', ')}.`
     : ''
-  const summary = descriptions.get(file)
-  if (!summary) throw new Error(`Missing example description for ${file} in examples/README.md`)
-  const title = exampleTitles.get(file)
-  if (!title) throw new Error(`Missing example title for ${file} in scripts/sync-examples.mjs`)
+  const title = exampleTitles.get(file) ?? titleFromFile(file)
+  const summary = descriptions.get(file) ?? `A runnable GPP example named ${title}.`
   const notes = file === 'serialization.gpp'
     ? ['The YAML portion requires `gopkg.in/yaml.v3`; run `go get gopkg.in/yaml.v3` in the generated module before running the example.']
     : []
@@ -228,38 +232,51 @@ for (const project of ['go_from_gpp', 'go_imports_gpp']) {
   }))
 }
 
-let index = `# Runnable examples\n\nThese examples are copied directly from the repository source during the docs build. Each page includes complete source files with copy buttons and the command to run the example from a repository checkout.\n\n`
+const entrySlugs = new Set(entries.map((entry) => entry.slug))
+for (const [slug, title] of cookbookRecipeTopics) {
+  if (!entrySlugs.has(slug)) entries.push({ slug, title, summary: `${title}.` })
+}
+
+let index = `# Runnable examples\n\nThe example pages show complete source files and the command to run each example from a repository checkout.\n\n`
 const sections = [
+  // Keep the same topic groups used by the Guide sidebar, then order examples within each group.
   {
-    title: 'Language features',
+    title: 'Language',
     slugs: [
-      'annotation-inheritance-gpp', 'annotations-gpp', 'assignments-gpp', 'classes-gpp',
-      'constructors-gpp', 'enums-gpp', 'exceptions-gpp', 'expr-catch-gpp',
-      'extension-methods-gpp', 'generics-gpp', 'hello-gpp', 'inheritance-gpp',
-      'init-constructors-gpp', 'interfaces-gpp', 'introspection-gpp', 'lambdas-gpp',
-      'multi-error-fallback-gpp', 'multi-extension-gpp', 'operators-gpp',
-      'or-assignment-gpp', 'overloading-gpp', 'polymorphism-gpp', 'regexp-gpp',
-      'safe-access-gpp', 'slices-gpp', 'static-methods-gpp', 'string-interpolation-gpp',
-      'structs-gpp',
+      'hello-gpp', 'structs-gpp', 'classes-gpp', 'constructors-gpp', 'slices-gpp',
+      'assignments-gpp', 'or-assignment-gpp', 'operators-gpp', 'string-interpolation-gpp',
+      'enums-gpp', 'interfaces-gpp',
+      'classes', 'enums', 'collections',
+      'safe-access-gpp', 'exceptions-gpp', 'expr-catch-gpp', 'multi-error-fallback-gpp',
+      'optional-data', 'exceptions', 'fallbacks',
+      'regexp-gpp', 'extension-methods-gpp', 'generics-gpp', 'lambdas-gpp',
+      'regular-expressions', 'generics',
+      'overloading-gpp', 'inheritance-gpp', 'init-constructors-gpp', 'polymorphism-gpp',
+      'multi-extension-gpp', 'static-methods-gpp', 'annotations-gpp', 'introspection-gpp',
+      'annotation-inheritance-gpp', 'metadata', 'serialization',
     ],
   },
   {
-    title: 'Packages and interop',
+    title: 'Standard Library',
     slugs: [
-      'foo-gpp', 'imports-gpp', 'packages', 'interop-go-from-gpp', 'interop-go-imports-gpp',
+      'http-basic-gpp', 'http-gpp',
+      'prelude-gpp', 'csv-gpp', 'embed-gpp', 'html-template-gpp', 'tpl-gpp', 'sql-gpp',
+      'typed-resultsets', 'containers-gpp', 'cache-gpp', 'cache', 'cron-gpp', 'scheduled-work',
+      'queue-gpp', 'sse-gpp', 'serialization-gpp', 'orm-gpp', 'testing-gpp',
     ],
   },
   {
-    title: 'Standard library',
+    title: 'Applications',
     slugs: [
-      'cache-gpp', 'containers-gpp', 'cron-gpp', 'csv-gpp', 'embed-gpp', 'html-template-gpp',
-      'http-gpp', 'oauth-gpp', 'orm-gpp', 'prelude-gpp', 'queue-gpp', 'serialization-gpp',
-      'sql-gpp', 'sse-gpp', 'tpl-gpp', 'workflow-gpp',
+      'markdown-blog', 'oauth-gpp', 'workflow-gpp', 'workflow', 'durable-jobs',
+      'accounts-gpp', 'user-accounts', 'todo-app-gpp',
     ],
   },
   {
-    title: 'Applications and testing',
-    slugs: ['accounts-gpp', 'todo-app-gpp', 'testing-gpp'],
+    title: 'Tooling',
+    slugs: [
+      'imports-gpp', 'foo-gpp', 'packages', 'interop-go-from-gpp', 'interop-go-imports-gpp', 'go-interop',
+    ],
   },
 ]
 const entriesBySlug = new Map(entries.map((entry) => [entry.slug, entry]))
@@ -271,14 +288,23 @@ for (const section of sections) {
     if (!entry) throw new Error(`Example ${slug} is missing from the generated entries`)
     if (groupedSlugs.has(slug)) throw new Error(`Example ${slug} appears in multiple index sections`)
     groupedSlugs.add(slug)
-    index += `- [${entry.title}](/build/${entry.slug}) — ${entry.summary}\n`
+    index += `- [${entry.title}](/examples/${entry.slug}) — ${entry.summary}\n`
   }
 }
-const ungrouped = entries.filter((entry) => !groupedSlugs.has(entry.slug))
-if (ungrouped.length > 0) throw new Error(`Examples missing an index section: ${ungrouped.map((entry) => entry.slug).join(', ')}`)
+const ungrouped = entries
+  .filter((entry) => !groupedSlugs.has(entry.slug))
+  .sort((left, right) => left.title.localeCompare(right.title))
+if (ungrouped.length > 0) {
+  index += '\n## Additional examples\n\n'
+  for (const entry of ungrouped) {
+    index += `- [${entry.title}](/examples/${entry.slug}) — ${entry.summary}\n`
+  }
+}
 await clearCookbookTopicPages()
 for (const entry of entries) await writeCookbookTopicPage(entry.slug, entry.title)
-for (const [topic, title] of cookbookRecipeTopics) await writeCookbookTopicPage(topic, title)
+for (const [topic, title] of cookbookRecipeTopics) {
+  if (!entrySlugs.has(topic)) await writeCookbookTopicPage(topic, title)
+}
 await writeFile(path.join(destinationDir, 'index.md'), index)
 
-console.log(`Generated ${entries.length} runnable example pages in docs/build/examples`)
+console.log(`Generated documentation for ${entries.length} examples`)
