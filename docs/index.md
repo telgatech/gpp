@@ -86,7 +86,7 @@ type="button"
 
 <details>
 <summary>What is GPP?</summary>
-<p>GPP is an experiment in adding higher-level language features to Go while preserving Go’s familiar tools, packages, and runtime. It adds features such as classes, multiple inheritance, overloading, and exceptions, alongside generated serialization support.</p>
+<p>GPP is an experiment in adding higher-level language features to Go while preserving Go’s familiar tools, packages, and runtime. It adds classes, class composition, generics, overloaded functions, named arguments, exceptions, extension methods, and more.</p>
 </details>
 
 <details>
@@ -107,6 +107,11 @@ type="button"
 <details>
 <summary>Can I adopt GPP gradually?</summary>
 <p>Yes. Start with familiar Go syntax and compile <code>.go</code> files with <code>gpp run</code>. Add GPP features like classes or named arguments when they help, and keep existing Go code alongside it. See <a href="/guide/interop">how Go and GPP work together</a>.</p>
+</details>
+
+<details>
+<summary>How does GPP implement class inheritance?</summary>
+<p>GPP implements class inheritance through Go-style composition: each parent becomes an embedded field in the generated struct and keeps its own state. A child inherits accessible members, can override methods, and can be used through each parent class type. If multiple parent paths expose the same name, unqualified access is a compile-time error; qualify the parent path to choose a member.</p>
 </details>
 
 <details>

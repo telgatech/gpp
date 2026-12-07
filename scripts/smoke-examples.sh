@@ -54,7 +54,7 @@ for source in examples/*.gpp; do
     example="$(basename "$source" .gpp)"
     case "$example" in
         foo.bar) continue ;;
-        accounts|http|oauth|sse|todo-app)
+        accounts|http|http_basic|oauth|sse|todo-app)
             # These examples start listeners; compile and link them here.
             build_example "$example" "$source"
             ;;

@@ -1,14 +1,20 @@
-# Multiple inheritance
+# Class composition
 
-An application class can combine independent capabilities. A dog, for example,
-can reuse animal behavior and pet ownership data. GPP lets each capability be
-defined once and inherited together.
+GPP implements class inheritance through composition. Each listed parent is
+stored separately with its own state. A child inherits access to its parents'
+visible fields and methods, can override methods, and can be used through each
+parent class type. If an ancestor appears along two parent paths, it remains
+separate on each path.
 
-## Compare Go embedding with GPP multiple inheritance
+When multiple parent paths expose a member with the same name, unqualified
+access is ambiguous and compilation fails. Qualify the parent path to choose
+the member you mean; see [overlapping parent members](#resolve-overlapping-parent-members).
 
-Go commonly combines data and behavior by embedding structs. GPP keeps that
-familiar model and adds class inheritance, including class-level
-polymorphism:
+## Compare Go embedding with GPP class composition
+
+Go combines data and behavior by embedding structs. GPP uses the same storage
+model for class parents, then adds parent-class relationships, inherited
+member lookup, overrides, and class-based polymorphism:
 
 ::: code-group
 ```go [GPP]
@@ -51,11 +57,12 @@ func (Dog) Kind() string { return "dog" }
 ```
 :::
 
-This reuses the `Animal` and `Dog` types from the [polymorphism example](/guide/polymorphism).
-Both forms compose the parent's fields and methods; GPP also treats `Dog` as a
-derived `Animal` for class-based polymorphic dispatch. Choose interfaces when
-a type only needs to satisfy a behavior contract and does not need the parent's
-implementation or state.
+Both forms store parent data as embedded values. GPP also treats `Dog` as a
+derived `Animal`, so a `Dog` can be passed to a function that accepts `Animal`
+and calls still dispatch to the concrete method. Go embedding alone does not
+create that parent-type relationship. Choose interfaces when a type only needs
+to satisfy a behavior contract and does not need the parent's implementation
+or state. See the [polymorphism guide](/guide/polymorphism) for details.
 
 ## Build a class from reusable capabilities
 
@@ -131,10 +138,10 @@ invoice.Archive()
 fmt.Println(invoice.IsArchived())
 ```
 
-`Invoice` declares its own invoice-specific data and behavior. The shared
-capabilities stay with the parents, so another class can reuse `Identified`
-and `AuditTrail` without copying their methods. Inheritance also gives each
-capability one implementation to fix when its behavior changes.
+`Invoice` contains separate `Identified`, `AuditTrail`, and `SoftDeletable`
+parent values. Their state stays with each parent, and `Invoice` can use or
+override their methods. Other classes can reuse those parent types without
+copying their method implementations.
 
 ## Override inherited methods
 
@@ -207,10 +214,11 @@ See the [`gpp/std` guide](/library/std#hook) for details.
 
 ## Resolve overlapping parent members
 
-Independent capabilities can use the same field name for different values.
-For example, a payment may have an internal database ID and a provider's
-external ID. GPP does not silently choose one parent or depend on declaration
-order; qualify the field at construction and access:
+Independent parents can use the same field name for different values. For
+example, a payment may have an internal database ID and a provider's external
+ID. An unqualified access such as `this.ID` is ambiguous and stops compilation.
+GPP does not silently choose a parent or depend on declaration order; qualify
+the field at construction and access:
 
 ```go
 class DatabaseRecord {
@@ -237,7 +245,8 @@ providerID := payment.ProviderRecord.ID
 
 The qualification keeps both meanings visible at the call site. The same
 parent-qualified access applies when two inherited methods share a name:
-choose the parent whose implementation the code needs.
+choose the parent whose implementation the code needs. When writing an
+instance method, use `this.DatabaseRecord.ID` or `this.ProviderRecord.ID`.
 
 ## Use either parent contract
 
@@ -256,13 +265,13 @@ fmt.Println(employee.Named.Description()) // named: Ada
 fmt.Println(employee.Salaried.AnnualPay()) // 120000: parent implementation
 ```
 
-The [runnable multiple inheritance example](https://github.com/telgatech/gpp/blob/main/build/examples/inheritance.gpp)
+The [runnable class composition example](https://github.com/telgatech/gpp/blob/main/build/examples/inheritance.gpp)
 also assigns the instance to variables typed as each parent and reads
 parent-qualified fields.
 
 ## Use inheritance with care
 
-Multiple inheritance works best when each parent represents a cohesive,
+Class composition works best when each parent represents a cohesive,
 reusable capability. It becomes harder to understand when parent classes carry
 unrelated state, overlapping responsibilities, or many conflicting members.
 In those cases, prefer a field that holds a collaborator, or define a smaller

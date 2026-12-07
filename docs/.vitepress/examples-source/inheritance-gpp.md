@@ -1,4 +1,4 @@
-# Multiple inheritance
+# Class composition
 
 multiple parent fields and methods, overrides dispatched through both parent types, and qualified parent access.
 
@@ -22,6 +22,7 @@ class Named {
 }
 
 class Salaried {
+	Name string
 	Salary int
 
 	func AnnualPay() int {
@@ -33,7 +34,9 @@ class Employee : Named, Salaried {
 	Role string
 
 	func Description() string {
-		return "employee: " + this.Name + " (" + this.Role + ")"
+		// Uncommenting this line stops compilation: both parents declare Name.
+		// _ = this.Name
+		return "employee: " + this.Named.Name + " (" + this.Role + ")"
 	}
 
 	func AnnualPay() int {
@@ -52,6 +55,7 @@ func Pay(value Salaried) int {
 func main() {
 	employee := Employee(
 		Named.Name: "Ada",
+		Salaried.Name: "Payroll record",
 		Salaried.Salary: 120000,
 		Role: "engineer",
 	)

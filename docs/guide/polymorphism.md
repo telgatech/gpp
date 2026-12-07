@@ -8,7 +8,8 @@ uses the base API.
 ## Compare interfaces with class inheritance
 
 Go interfaces are an excellent way to define behavior. GPP also lets a base
-class provide shared implementation while derived classes specialize methods:
+class contribute state and implementation through composition. A child can
+override that behavior and can be used through the parent class type:
 
 ::: code-group
 ```go [GPP]

@@ -21,7 +21,7 @@ const guideSidebar = [
       { text: 'Classes', link: '/guide/classes' },
       { text: 'Polymorphism', link: '/guide/polymorphism' },
       { text: 'Overloading', link: '/guide/overloading' },
-      { text: 'Multiple inheritance', link: '/guide/multiple-inheritance' },
+      { text: 'Class composition', link: '/guide/class-composition' },
       { text: 'Exception handling', link: '/guide/exceptions' },
       { text: 'Extension methods', link: '/guide/extensions' },
       { text: 'Static methods', link: '/guide/static-methods' },

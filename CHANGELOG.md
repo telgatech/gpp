@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-07
+
+- Added `gpp run -` to compile and run GPP source from stdin, then discard the temporary source and generated workspace by default.
+- Reworked class composition guidance and examples to explain parent relationships, override dispatch, and how GPP behavior differs from Go embedding; renamed the guide to `class-composition`.
+- Updated the example smoke script to build `http_basic` instead of running its blocking HTTP listener.
+
 ## 2026-12-05
 
 - Made serialization annotations inherited by subclasses work with the package alias already imported by the source file; expanded the serialization example to round-trip subclasses through JSON, YAML, and Gob.

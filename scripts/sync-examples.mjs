@@ -55,7 +55,7 @@ const exampleTitles = new Map([
   ['http_basic.gpp', 'HTTP server'],
   ['http.gpp', 'Advanced HTTP server'],
   ['imports.gpp', 'Go imports'],
-  ['inheritance.gpp', 'Multiple inheritance'],
+  ['inheritance.gpp', 'Class composition'],
   ['init_constructors.gpp', 'Constructor overloading'],
   ['interfaces.gpp', 'Interfaces'],
   ['introspection.gpp', 'Annotation introspection'],

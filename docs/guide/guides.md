@@ -9,7 +9,7 @@ compares it with the Go approach where useful, and then shows how to apply it.
 - [Classes](./classes)
 - [Polymorphism](./polymorphism)
 - [Function and method overloading](./overloading)
-- [Multiple inheritance](./multiple-inheritance)
+- [Class composition](./class-composition)
 - [Exception handling](./exceptions)
 - [Extension methods](./extensions)
 - [Class constructors](./classes#constructors-init)

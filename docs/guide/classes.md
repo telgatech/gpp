@@ -499,5 +499,5 @@ GPP also supports anonymous [structs](/guide/structs), and ordinary Go
 structs remain fully usable.
 
 Continue with [polymorphism](/guide/polymorphism),
-[multiple inheritance](/guide/multiple-inheritance), and the exact
+[class composition](/guide/class-composition), and the exact
 [class and constructor rules](/reference/specifications/constructors).

@@ -1,5 +1,5 @@
 ---
-title: "Multiple inheritance"
+title: "Class composition"
 sidebar: false
 aside: false
 ---

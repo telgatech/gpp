@@ -52,7 +52,10 @@ as `learngpp.gpp` and run it with `gpp run learngpp.gpp`.
         Email string
     }
 
-    // Inheritance can compose fields and behavior from multiple classes.
+    // GPP composes parent state and behavior, with each parent keeping its
+    // own state and contributing inherited members.
+    // Child instances can also be used through each parent type.
+    // Qualify a member if multiple parents expose the same name.
     class Named {
         Name string
 

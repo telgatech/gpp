@@ -14,7 +14,7 @@ usage.
 | `gpp init [directory]` | Create a starter project and Go module. |
 | `gpp compile <source>` | Compile GPP source to generated Go. |
 | `gpp build [source]` | Build a native executable. |
-| `gpp run [source] [-- args...]` | Build and run a program. |
+| `gpp run [source|-] [-- args...]` | Build and run a program; `-` reads GPP source from stdin. |
 | `gpp test [directory]` | Discover and run GPP tests. |
 | `gpp fmt [paths...]` | Format GPP files. |
 | `gpp fiximports [paths...]` | Add and remove imports in GPP files. |
@@ -30,6 +30,22 @@ Build and run default to the current directory. They delegate dependency
 resolution and final builds to Go, and refresh generated output when source
 files or the compiler change. See the [project CLI guide](/guide/project-cli)
 for project setup, build options, and generated-code caching.
+
+Use `-` as the only source to compile GPP source from stdin, run it, and discard
+the temporary source and generated workspace:
+
+```bash
+gpp run - <<'GPP'
+func main() {
+    println("Hello from stdin")
+}
+GPP
+```
+
+The source is read through EOF, so the running program cannot also read runtime
+input from that same stdin stream. Use a source file when the program needs
+stdin for its own input. Passing `-output` keeps the generated workspace for
+inspection; the temporary source is still removed.
 
 ## Detailed guides
 

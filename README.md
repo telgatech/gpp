@@ -29,8 +29,8 @@ feature with examples.
   type-level operations on a class and provide named ways to construct values.
 - **[Polymorphism](docs/guide/polymorphism.md)** — Use class values through
   compatible base types and interfaces, including when calling methods.
-- **[Class inheritance](docs/guide/multiple-inheritance.md)** — Compose
-  behavior from multiple base classes, with qualified access when members conflict.
+- **[Class composition](docs/guide/class-composition.md)** — Combine parent
+  state and behavior, reuse or override members, and qualify name clashes.
 - **[Overloaded functions](docs/guide/overloading.md)** — Reuse a function or method
   name for different arities and statically distinguishable argument types.
 - **[Named arguments and defaults](docs/guide/named-arguments.md)** — Make

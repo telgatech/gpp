@@ -10,6 +10,7 @@ import (
 	"go/build"
 	"go/parser"
 	"go/token"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -156,8 +157,9 @@ func commandHelp(name string) int {
 		fmt.Println("  -emit-go         retain and report generated Go source")
 		printCompileFlags()
 	case "run":
-		fmt.Println("Usage: gpp run [options] [file.gpp|file.gpp.tpl|file.go|directory] [-- program arguments]")
+		fmt.Println("Usage: gpp run [options] [file.gpp|file.gpp.tpl|file.go|directory|-] [-- program arguments]")
 		fmt.Println("  defaults to the current directory when no source is given")
+		fmt.Println("  `-` reads GPP source from stdin until EOF; the program cannot then read that same stdin")
 		printCompileFlags()
 	case "clean":
 		fmt.Println("Usage: gpp clean [-output directory]")
@@ -403,6 +405,24 @@ func runRun(args []string) int {
 	if separator < len(args) {
 		programArgs = args[separator+1:]
 	}
+	stdinSource := false
+	for _, positionalSource := range positional {
+		if positionalSource == "-" {
+			stdinSource = true
+			break
+		}
+	}
+	if stdinSource {
+		if len(positional) != 1 {
+			return reportError(errors.New("stdin source `-` must be the only source passed to `gpp run`"))
+		}
+		sourcePath, cleanupSource, err := writeStdinSource()
+		if err != nil {
+			return reportError(err)
+		}
+		defer cleanupSource()
+		positional = []string{sourcePath}
+	}
 	sources, err := discoverRunSources(positional)
 	if err != nil {
 		return reportError(err)
@@ -412,8 +432,17 @@ func runRun(args []string) int {
 			options.module = module
 		}
 	}
-	if err := setDefaultOutput(&options, sources); err != nil {
-		return reportError(err)
+	if stdinSource && options.output == "" {
+		output, err := os.MkdirTemp("", "gpp-run-stdin-")
+		if err != nil {
+			return reportError(fmt.Errorf("create temporary GPP workspace: %w", err))
+		}
+		options.output = output
+		defer os.RemoveAll(output)
+	} else {
+		if err := setDefaultOutput(&options, sources); err != nil {
+			return reportError(err)
+		}
 	}
 	cache, err := compileSources(sources, options, true, false)
 	if err != nil {
@@ -430,6 +459,30 @@ func runRun(args []string) int {
 		return reportError(err)
 	}
 	return 0
+}
+
+func writeStdinSource() (string, func(), error) {
+	directory, err := os.MkdirTemp(".", ".gpp-stdin-")
+	if err != nil {
+		return "", nil, fmt.Errorf("create temporary GPP source directory beside the current project: %w", err)
+	}
+	path := filepath.Join(directory, "stdin.gpp")
+	cleanup := func() { _ = os.RemoveAll(directory) }
+	file, err := os.Create(path)
+	if err != nil {
+		cleanup()
+		return "", nil, fmt.Errorf("create temporary GPP source: %w", err)
+	}
+	if _, err := io.Copy(file, os.Stdin); err != nil {
+		_ = file.Close()
+		cleanup()
+		return "", nil, fmt.Errorf("read GPP source from stdin: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		cleanup()
+		return "", nil, fmt.Errorf("finish temporary GPP source: %w", err)
+	}
+	return path, cleanup, nil
 }
 
 func runTest(args []string) int {
