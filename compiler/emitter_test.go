@@ -1088,8 +1088,8 @@ class C: A, B {
 	}
 
 	_, err = Emit(file)
-	if err == nil || !strings.Contains(err.Error(), "ambiguous member Name") ||
-		!strings.Contains(err.Error(), "this.A.Name") {
+	if err == nil || !strings.Contains(err.Error(), "ambiguous selector this.Name") ||
+		!strings.Contains(err.Error(), "qualify as this.A.Name or this.B.Name") {
 		t.Fatalf("expected qualified member access error, got %v", err)
 	}
 }
@@ -1116,6 +1116,136 @@ class C: A, B {
 
 	if _, err := Emit(file); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestEmitDoesNotSelectFirstParentForConflictingMethods(t *testing.T) {
+	file, err := ParseFile("ambiguous_inherited_method.gpp", `
+class Puppy {
+    func Kind() string { return "dog" }
+}
+
+class Cat {
+    func Kind() string { return "cat" }
+}
+
+class Monster : Puppy, Cat {}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	code, err := Emit(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(code), "func (this *Monster) Kind() string") {
+		t.Fatalf("ambiguous inherited method was silently promoted from the first parent:\n%s", code)
+	}
+
+	resolved, err := ParseFile("resolved_inherited_method.gpp", `
+class Puppy {
+    func Kind() string { return "dog" }
+}
+
+class Cat {
+    func Kind() string { return "cat" }
+}
+
+class Monster : Puppy, Cat {
+    func Kind() string { return this.Cat.Kind() }
+}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolvedCode, err := Emit(resolved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(resolvedCode), "func (this *Monster) Kind() string") {
+		t.Fatalf("explicit child override did not resolve the inherited method conflict:\n%s", resolvedCode)
+	}
+}
+
+func TestEmitOmitsInheritedMethodsWithAmbiguousDispatch(t *testing.T) {
+	file, err := ParseFile("inherited_ambiguous_access.gpp", `
+class Animal {
+    func Kind() string { return "animal" }
+}
+
+class Dog : Animal {
+    func Kind() string { return "dog" }
+}
+
+class Puppy : Dog {
+    func Describe() string { return "puppy" + this.Kind() }
+}
+
+class Cat {
+    func Kind() string { return "cat" }
+}
+
+class Monster : Puppy, Cat {}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	code, err := Emit(file)
+	if err != nil {
+		t.Fatalf("an unused class with ambiguous inherited dispatch should still emit: %v", err)
+	}
+	generated := string(code)
+	if strings.Contains(generated, "func (this *Monster) Describe()") {
+		t.Fatalf("ambiguous inherited method was emitted on Monster:\n%s", generated)
+	}
+	if !strings.Contains(generated, "func (this *Puppy) Describe()") {
+		t.Fatalf("the original parent method should remain available:\n%s", generated)
+	}
+}
+
+func TestEmitResolvesSameNamedInheritedOverloadsByArgumentType(t *testing.T) {
+	file, err := ParseFile("inherited_method_overloads.gpp", `
+class ByID {
+    func Find(id int) string { return "id" }
+}
+
+class ByName {
+    func Find(name string) string { return "name" }
+}
+
+class Search : ByID, ByName {
+    func Use() string {
+        return this.Find(1) + ":" + this.Find("Ada")
+    }
+}
+
+func main() {
+    search := Search()
+    _ = search.Find(1)
+    _ = search.Find("Ada")
+}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	code, err := Emit(file)
+	if err != nil {
+		t.Fatalf("distinct parent overloads should resolve by argument type: %v", err)
+	}
+	generated := string(code)
+	for _, expected := range []string{
+		"func (this *Search) Find__gpp_1_int(id int) string",
+		"func (this *Search) Find__gpp_1_string(name string) string",
+		"this.Find__gpp_1_int(1) + \":\" + this.Find__gpp_1_string(\"Ada\")",
+		"search.Find__gpp_1_int(1)",
+		"search.Find__gpp_1_string(\"Ada\")",
+	} {
+		if !strings.Contains(generated, expected) {
+			t.Fatalf("inherited overload output missing %q:\n%s", expected, generated)
+		}
 	}
 }
 

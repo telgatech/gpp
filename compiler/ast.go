@@ -321,6 +321,7 @@ type Method struct {
 	Doc                   string
 	TypeParamsAST         []TypeParameterNode
 	GoName                string
+	ParentGoName          string
 	IsStatic              bool
 	ContextualSelf        bool
 	SpecializedStaticSelf bool

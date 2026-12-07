@@ -1777,8 +1777,10 @@ func (err backendDiagnosticError) Unwrap() []error {
 var backendPositionedDiagnostic = regexp.MustCompile(`^(.+):([0-9]+):([0-9]+): (.*)$`)
 var backendLineDiagnostic = regexp.MustCompile(`^(.+):([0-9]+): (.*)$`)
 var backendGeneratedExtensionName = regexp.MustCompile(`\bGpp(?:Prelude)?Ext_[A-Za-z0-9_]+_[0-9a-f]{8}\b`)
+var backendAmbiguousInterfaceArgument = regexp.MustCompile(`^cannot use (.+?) \(variable of type .+?\) as (.+?) value in argument to [^:]+: .* does not implement .* \(ambiguous selector (?:[^.)]*\.)?([A-Za-z_][A-Za-z0-9_]*)\)$`)
 
 func sourceFacingBackendMessage(message string) string {
+	message = backendAmbiguousInterfaceArgument.ReplaceAllString(message, "cannot use $1 as $2: ambiguous selector $3")
 	return backendGeneratedExtensionName.ReplaceAllStringFunc(message, func(generated string) string {
 		name := strings.TrimPrefix(generated, "GppPreludeExt_")
 		name = strings.TrimPrefix(name, "GppExt_")

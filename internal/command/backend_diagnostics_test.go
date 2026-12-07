@@ -33,6 +33,13 @@ func TestBackendDiagnosticWithMissingColumnKeepsKnownLocation(t *testing.T) {
 	}
 }
 
+func TestBackendDiagnosticShortensAmbiguousInterfaceArgument(t *testing.T) {
+	err := newBackendDiagnosticError("method_conflict.gpp:64: cannot use monster (variable of type *Monster) as Kinder value in argument to printKind: *Monster does not implement Kinder (ambiguous selector *Monster.Kind)")
+	if got, want := compiler.FormatError(err), "method_conflict.gpp:64: cannot use monster as Kinder: ambiguous selector Kind"; got != want {
+		t.Fatalf("formatted ambiguous interface diagnostic = %q, want %q", got, want)
+	}
+}
+
 func TestBackendDiagnosticsCollapseDuplicateGeneratedReports(t *testing.T) {
 	err := newBackendDiagnosticError(strings.Join([]string{
 		"dump.gpp:66: undefined: http.Contextx",

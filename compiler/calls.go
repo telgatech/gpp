@@ -302,7 +302,11 @@ func methodSignaturesForClass(class *ClassDecl, classes map[string]*ClassDecl, v
 	defer delete(visiting, class)
 
 	result := map[string][]callableSignature{}
-	for _, method := range class.Methods {
+	methods, err := interfaceMethods(class, classes, map[*ClassDecl]bool{})
+	if err != nil {
+		return result
+	}
+	for _, method := range methods {
 		if method.IsStatic || method.Name == "init" {
 			continue
 		}
@@ -317,29 +321,6 @@ func methodSignaturesForClass(class *ClassDecl, classes map[string]*ClassDecl, v
 			TypeParams: append([]TypeParameterNode(nil), method.TypeParamsAST...),
 			ResultAST:  methodResultTypeNode(method),
 		})
-	}
-	for parentIndex, parentName := range classParentNames(class) {
-		parent, ok := classes[parentName]
-		if !ok {
-			continue
-		}
-		if parentIndex >= len(class.ParentAST) {
-			continue
-		}
-		substitutions := classTypeSubstitutions(parent, class.ParentAST[parentIndex])
-		for name, signatures := range methodSignaturesForClass(parent, classes, visiting) {
-			if !classMemberVisibleToSubclass(parent, name) {
-				continue
-			}
-			for _, signature := range signatures {
-				signature.Parameters = append([]parameterInfo(nil), signature.Parameters...)
-				for index := range signature.Parameters {
-					signature.Parameters[index].TypeAST = substituteTypeParameters(signature.Parameters[index].TypeAST, substitutions)
-				}
-				signature.ResultAST = substituteTypeParameters(signature.ResultAST, substitutions)
-				result[name] = append(result[name], signature)
-			}
-		}
 	}
 	return result
 }

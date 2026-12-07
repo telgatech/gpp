@@ -4,6 +4,7 @@
 
 - Added `gpp run -` to compile and run GPP source from stdin, then discard the temporary source and generated workspace by default.
 - Reworked class composition guidance and examples to explain parent relationships, override dispatch, and how GPP behavior differs from Go embedding; renamed the guide to `class-composition`.
+- Fixed inherited method resolution bug so same-signature methods from conflicting parent paths remain ambiguous instead of silently selecting the first parent; a child method can resolve the conflict, as required by the spec.
 - Updated the example smoke script to build `http_basic` instead of running its blocking HTTP listener.
 
 ## 2026-12-05

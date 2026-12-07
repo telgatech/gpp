@@ -117,6 +117,7 @@ type overloadContext struct {
 	ClassMethods          map[string]map[string]map[int]string
 	ClassMethodTypes      map[string]map[string]map[string]string
 	ClassFieldTypes       map[string]map[string]string
+	Classes               map[string]*ClassDecl
 	LocalTypes            map[string]string
 	CurrentClass          string
 }
@@ -242,6 +243,7 @@ func localConstructorContext(classes map[string]*ClassDecl) constructorContext {
 			ClassMethods:          map[string]map[string]map[int]string{},
 			ClassMethodTypes:      map[string]map[string]map[string]string{},
 			ClassFieldTypes:       map[string]map[string]string{},
+			Classes:               classes,
 		},
 		FunctionSignatures:        map[string][]callableSignature{},
 		MethodSignatures:          map[string][]callableSignature{},
@@ -2889,7 +2891,7 @@ func defaultObjectMethodDecl(class *ClassDecl, method Method, context constructo
 // genericInheritedParentForMethod identifies the direct generic parent whose
 // instantiated method is exposed by an inherited wrapper.
 func genericInheritedParentForMethod(class *ClassDecl, method Method, classes map[string]*ClassDecl) (string, bool) {
-	if classDeclaresMethod(class, method) {
+	if classDeclaresMethodResolved(class, method, classes) {
 		return "", false
 	}
 	for parentIndex, parentName := range classParentNames(class) {
@@ -2902,7 +2904,7 @@ func genericInheritedParentForMethod(class *ClassDecl, method Method, classes ma
 			continue
 		}
 		for _, parentMethod := range parentMethods {
-			if methodSignatureKey(parentMethod) == methodSignatureKey(method) && parentMethod.Name == method.Name {
+			if methodIdentityKeyForClass(parentMethod, class, classes) == methodIdentityKeyForClass(method, class, classes) {
 				return parentName, true
 			}
 		}
@@ -2911,7 +2913,7 @@ func genericInheritedParentForMethod(class *ClassDecl, method Method, classes ma
 }
 
 func importedParentForMethod(class *ClassDecl, method Method, classes map[string]*ClassDecl) (string, bool) {
-	if classDeclaresMethod(class, method) {
+	if classDeclaresMethodResolved(class, method, classes) {
 		return "", false
 	}
 	for _, parentName := range classParentNames(class) {
@@ -2927,7 +2929,7 @@ func importedParentForMethod(class *ClassDecl, method Method, classes map[string
 			continue
 		}
 		for _, parentMethod := range parentMethods {
-			if methodSignatureKey(parentMethod) == methodSignatureKey(method) {
+			if methodIdentityKeyForClass(parentMethod, class, classes) == methodIdentityKeyForClass(method, class, classes) {
 				return parentName, true
 			}
 		}
@@ -2986,29 +2988,6 @@ func substituteMethodTypes(method Method, substitutions map[string]TypeNode) Met
 		method.TypeParamsAST[index].Constraint = substituteTypeParameters(method.TypeParamsAST[index].Constraint, substitutions)
 	}
 	return method
-}
-
-func classDeclaresMethod(class *ClassDecl, method Method) bool {
-	key := methodSignatureKey(method)
-	for _, declared := range class.Methods {
-		if methodSignatureKey(declared) == key {
-			return true
-		}
-	}
-	return false
-}
-
-func methodSignatureKey(method Method) string {
-	if method.Owner != nil {
-		parts := make([]string, 0, len(method.ParameterAST))
-		for _, parameter := range method.ParameterAST {
-			parts = append(parts, strings.Join(strings.Fields(typeNodeSignatureKey(parameter.Type)), " "))
-		}
-		return method.Name + "/" + strings.Join(parts, ",")
-	}
-	// Compatibility callers may still construct a Method without an owner.
-	// Parsed methods always take the typed branch above.
-	return method.Name + "/" + parameterSignatureKeyFromSource(methodParametersSource(method))
 }
 
 func parameterSignatureKeyFromSource(params string) string {
@@ -3092,7 +3071,7 @@ func inheritedMethodDecl(class *ClassDecl, parentName string, method Method, con
 	}
 	fieldName := classParentFieldName(parentName)
 	parentReceiver := &ast.SelectorExpr{X: ast.NewIdent("this"), Sel: ast.NewIdent(fieldName)}
-	parentMethod := ast.Expr(&ast.SelectorExpr{X: parentReceiver, Sel: ast.NewIdent(methodOutputName(method))})
+	parentMethod := ast.Expr(&ast.SelectorExpr{X: parentReceiver, Sel: ast.NewIdent(inheritedParentMethodName(method))})
 	if len(typeParameters) == 1 {
 		parentMethod = &ast.IndexExpr{X: parentMethod, Index: ast.NewIdent(typeParameters[0].Name)}
 	} else if len(typeParameters) > 1 {
@@ -3216,7 +3195,7 @@ func emitInheritedMethodSource(out *strings.Builder, class *ClassDecl, parentNam
 		}
 		methodTypeArguments = "[" + strings.Join(names, ", ") + "]"
 	}
-	call := fmt.Sprintf("this.%s.%s%s(%s)", fieldName, methodName, methodTypeArguments, strings.Join(arguments, ", "))
+	call := fmt.Sprintf("this.%s.%s%s(%s)", fieldName, inheritedParentMethodName(method), methodTypeArguments, strings.Join(arguments, ", "))
 	if result != "" {
 		fmt.Fprintf(out, "\treturn %s\n", call)
 	} else {
@@ -3224,6 +3203,13 @@ func emitInheritedMethodSource(out *strings.Builder, class *ClassDecl, parentNam
 	}
 	out.WriteString("}\n\n")
 	return nil
+}
+
+func inheritedParentMethodName(method Method) string {
+	if method.ParentGoName != "" {
+		return method.ParentGoName
+	}
+	return methodOutputName(method)
 }
 
 func qualifyInheritedMethodTypes(typeName string, method Method, parentName string, classes map[string]*ClassDecl, context constructorContext) string {
@@ -3389,31 +3375,35 @@ func transformParameterList(params string, context constructorContext) (string, 
 }
 
 func interfaceMethods(class *ClassDecl, classes map[string]*ClassDecl, visiting map[*ClassDecl]bool) ([]Method, error) {
+	methods, _, err := resolveInterfaceMethods(class, classes, visiting)
+	return methods, err
+}
+
+func resolveInterfaceMethods(class *ClassDecl, classes map[string]*ClassDecl, visiting map[*ClassDecl]bool) ([]Method, map[string]Method, error) {
 	if visiting[class] {
-		return nil, fmt.Errorf("inheritance cycle involving class %s", class.Name)
+		return nil, nil, fmt.Errorf("inheritance cycle involving class %s", class.Name)
 	}
 
 	visiting[class] = true
 	defer delete(visiting, class)
 
 	methods := []Method{}
-	seen := map[string]bool{}
+	direct := map[string]bool{}
+	candidates := map[string]Method{}
+	candidateOrder := []string{}
+	ambiguous := map[string]Method{}
 	for _, method := range class.Methods {
 		if method.IsStatic || method.Name == "init" {
 			continue
 		}
 		methods = append(methods, method)
-		arity, err := parameterCount(methodParametersSource(method))
-		if err != nil {
-			return nil, err
-		}
-		seen[method.Name+fmt.Sprintf("/%d", arity)] = true
+		direct[methodIdentityKeyForClass(method, class, classes)] = true
 	}
 
 	for parentIndex, parentName := range classParentNames(class) {
 		parent, ok := classes[parentName]
 		if !ok {
-			return nil, fmt.Errorf(
+			return nil, nil, fmt.Errorf(
 				"class %s has unresolved parent %s",
 				class.Name,
 				parentName,
@@ -3421,11 +3411,24 @@ func interfaceMethods(class *ClassDecl, classes map[string]*ClassDecl, visiting 
 		}
 
 		if parentIndex >= len(class.ParentAST) {
-			return nil, fmt.Errorf("class %s has invalid parent type %s", class.Name, parentName)
+			return nil, nil, fmt.Errorf("class %s has invalid parent type %s", class.Name, parentName)
 		}
-		parentMethods, err := inheritedMethodsForParent(parent, class.ParentAST[parentIndex], classes, visiting)
+		parentMethods, parentAmbiguous, err := resolveInterfaceMethods(parent, classes, visiting)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
+		}
+		substitutions := classTypeSubstitutions(parent, class.ParentAST[parentIndex])
+		for index := range parentMethods {
+			parentMethods[index] = substituteMethodTypes(parentMethods[index], substitutions)
+		}
+		for _, method := range parentAmbiguous {
+			method = substituteMethodTypes(method, substitutions)
+			key := methodIdentityKeyForClass(method, class, classes)
+			if direct[key] {
+				continue
+			}
+			ambiguous[key] = method
+			delete(candidates, key)
 		}
 		for _, method := range parentMethods {
 			// Lowercase methods are private to their declaring class. Keep them
@@ -3435,19 +3438,84 @@ func interfaceMethods(class *ClassDecl, classes map[string]*ClassDecl, visiting 
 			if !memberVisibleToSubclass(method.Name) {
 				continue
 			}
-			arity, err := parameterCount(methodParametersSource(method))
-			if err != nil {
-				return nil, err
+			key := methodIdentityKeyForClass(method, class, classes)
+			if direct[key] {
+				continue
 			}
-			key := method.Name + fmt.Sprintf("/%d", arity)
-			if !seen[key] {
-				methods = append(methods, method)
-				seen[key] = true
+			if _, conflict := ambiguous[key]; conflict {
+				continue
 			}
+			if _, seen := candidates[key]; seen {
+				ambiguous[key] = method
+				delete(candidates, key)
+				continue
+			}
+			candidates[key] = method
+			candidateOrder = append(candidateOrder, key)
 		}
 	}
 
-	return methods, nil
+	memberPackage := &PackageSymbols{Classes: classes, ImportedClasses: classes}
+	ambiguousMembers, err := ambiguousMembers(nil, memberPackage, class, map[*ClassDecl]map[string][]string{}, map[*ClassDecl]bool{})
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, key := range candidateOrder {
+		candidate, ok := candidates[key]
+		if !ok {
+			continue
+		}
+		if findAmbiguousThisMemberTokens(methodBodyTokens(candidate), ambiguousMembers) != "" {
+			continue
+		}
+		methods = append(methods, candidate)
+	}
+	methods = assignEffectiveMethodNames(class, methods, classes)
+	return methods, ambiguous, nil
+}
+
+func assignEffectiveMethodNames(class *ClassDecl, methods []Method, classes map[string]*ClassDecl) []Method {
+	byName := map[string][]int{}
+	for index, method := range methods {
+		byName[method.Name] = append(byName[method.Name], index)
+	}
+	for name, indices := range byName {
+		if len(indices) < 2 {
+			continue
+		}
+		arityCounts := map[int]int{}
+		for _, index := range indices {
+			if arity, err := parameterCount(methodParametersSource(methods[index])); err == nil {
+				arityCounts[arity]++
+			}
+		}
+		for _, index := range indices {
+			method := &methods[index]
+			if !classDeclaresMethodResolved(class, *method, classes) {
+				method.ParentGoName = methodOutputName(*method)
+			}
+			parameters, err := parameterInfosForMethod(*method)
+			if err != nil {
+				continue
+			}
+			arity := len(parameters)
+			if arityCounts[arity] > 1 {
+				typeKey := methodParameterIdentityKeyForClass(*method, class, classes)
+				method.GoName = overloadedMethodGoName(name, arity, typeKey, len(method.TypeParamsAST))
+			} else {
+				method.GoName = overloadedName(name, arity)
+			}
+		}
+	}
+	return methods
+}
+
+func methodNameArityKey(method Method) (string, error) {
+	arity, err := parameterCount(methodParametersSource(method))
+	if err != nil {
+		return "", err
+	}
+	return method.Name + fmt.Sprintf("/%d", arity), nil
 }
 
 func methodOutputName(method Method) string {
@@ -3651,6 +3719,7 @@ func contextForMethod(context constructorContext, class *ClassDecl, methodName s
 	methodContext.Overloads.Methods = methodOverloadsForClass(class, classesForClass(context, class), map[*ClassDecl]bool{})
 	methodContext.Overloads.MethodTypes = methodOverloadTypesForClass(class, classesForClass(context, class), map[*ClassDecl]bool{})
 	methodContext.Overloads.CurrentClass = class.Name
+	methodContext.Overloads.Classes = classesForClass(context, class)
 	return methodContext
 }
 
@@ -3680,14 +3749,13 @@ func classesForClass(context constructorContext, class *ClassDecl) map[string]*C
 }
 
 func methodOverloadsForClass(class *ClassDecl, classes map[string]*ClassDecl, visiting map[*ClassDecl]bool) map[string]map[int]string {
-	if visiting[class] {
-		return map[string]map[int]string{}
-	}
-	visiting[class] = true
-	defer delete(visiting, class)
-
 	overloads := map[string]map[int]string{}
-	for _, method := range class.Methods {
+	methods, err := interfaceMethods(class, classes, map[*ClassDecl]bool{})
+	if err != nil {
+		return overloads
+	}
+	ambiguousArities := map[string]map[int]bool{}
+	for _, method := range methods {
 		if method.GoName == "" || method.IsStatic {
 			continue
 		}
@@ -3698,31 +3766,18 @@ func methodOverloadsForClass(class *ClassDecl, classes map[string]*ClassDecl, vi
 		for arity := minimumArity; arity <= maximumArity; arity++ {
 			if overloads[method.Name] == nil {
 				overloads[method.Name] = map[int]string{}
+				ambiguousArities[method.Name] = map[int]bool{}
 			}
-			overloads[method.Name][arity] = methodOutputName(method)
-		}
-	}
-
-	for _, parentName := range classParentNames(class) {
-		parent, ok := classes[parentName]
-		if !ok {
-			continue
-		}
-		for name, methods := range methodOverloadsForClass(parent, classes, visiting) {
-			if !classMemberVisibleToSubclass(parent, name) {
+			if previous, exists := overloads[method.Name][arity]; exists && previous != methodOutputName(method) {
+				delete(overloads[method.Name], arity)
+				ambiguousArities[method.Name][arity] = true
 				continue
 			}
-			if overloads[name] == nil {
-				overloads[name] = map[int]string{}
-			}
-			for arity, goName := range methods {
-				if _, exists := overloads[name][arity]; !exists {
-					overloads[name][arity] = goName
-				}
+			if !ambiguousArities[method.Name][arity] {
+				overloads[method.Name][arity] = methodOutputName(method)
 			}
 		}
 	}
-
 	return overloads
 }
 
@@ -3747,10 +3802,9 @@ func methodOverloadTypesForClass(class *ClassDecl, classes map[string]*ClassDecl
 			parameters = parseParameterNodes(methodParametersSource(method))
 		}
 		for arity := minimumArity; arity <= maximumArity; arity++ {
-			typeKey, err := parameterSignatureKeyFromNodes(parameters[:arity])
-			if err != nil {
-				continue
-			}
+			methodCopy := method
+			methodCopy.ParameterAST = parameters
+			typeKey := methodParameterPrefixIdentityKeyForClass(methodCopy, arity, class, classes)
 			if overloads[method.Name] == nil {
 				overloads[method.Name] = map[string]string{}
 			}
@@ -3758,25 +3812,10 @@ func methodOverloadTypesForClass(class *ClassDecl, classes map[string]*ClassDecl
 			overloads[method.Name][key] = methodOutputName(method)
 		}
 	}
-	for _, method := range class.Methods {
-		addMethod(method)
-	}
-	for parentIndex, parentName := range classParentNames(class) {
-		parent, ok := classes[parentName]
-		if !ok {
-			continue
-		}
-		if parentIndex >= len(class.ParentAST) {
-			continue
-		}
-		methods, err := inheritedMethodsForParent(parent, class.ParentAST[parentIndex], classes, visiting)
-		if err != nil {
-			continue
-		}
+	methods, err := interfaceMethods(class, classes, map[*ClassDecl]bool{})
+	if err == nil {
 		for _, method := range methods {
-			if classMemberVisibleToSubclass(parent, method.Name) {
-				addMethod(method)
-			}
+			addMethod(method)
 		}
 	}
 	return overloads
@@ -4960,18 +4999,18 @@ func overloadCallName(call *CallExpr, types map[string]string, overloads overloa
 		}
 		return name, name != "", nil
 	case *SelectorExpr:
-		return overloadMethodCallName(function, 0, arity, typeKey, types, overloads)
+		return overloadMethodCallName(function, call, 0, arity, typeKey, types, overloads)
 	case *IndexExpr, *IndexListExpr:
 		selector, genericArity, ok := overloadGenericMethodSelector(call.Callee)
 		if !ok {
 			return "", false, nil
 		}
-		return overloadMethodCallName(selector, genericArity, arity, typeKey, types, overloads)
+		return overloadMethodCallName(selector, call, genericArity, arity, typeKey, types, overloads)
 	}
 	return "", false, nil
 }
 
-func overloadMethodCallName(function *SelectorExpr, genericArity, arity int, typeKey string, types map[string]string, overloads overloadContext) (string, bool, error) {
+func overloadMethodCallName(function *SelectorExpr, call *CallExpr, genericArity, arity int, typeKey string, types map[string]string, overloads overloadContext) (string, bool, error) {
 	// Generated protected dispatch selectors already contain their Go-level
 	// overload name and must not be lowered a second time as source methods.
 	if strings.HasPrefix(function.Name, "GppProtected_") {
@@ -4979,6 +5018,7 @@ func overloadMethodCallName(function *SelectorExpr, genericArity, arity int, typ
 	}
 	methodSet := overloads.Methods
 	methodTypes := overloads.MethodTypes
+	identityClass := overloads.Classes[overloads.CurrentClass]
 	if receiver, ok := function.Receiver.(*NameExpr); !ok || receiver.Name != "this" {
 		typeName := overloadReceiverTypeKey(function.Receiver, types, overloads)
 		if typeName == "" {
@@ -4987,9 +5027,13 @@ func overloadMethodCallName(function *SelectorExpr, genericArity, arity int, typ
 		typeName = strings.TrimPrefix(strings.TrimSpace(typeName), "*")
 		methodSet = overloads.ClassMethods[typeName]
 		methodTypes = overloads.ClassMethodTypes[typeName]
+		identityClass = overloads.Classes[typeName]
 		if methodSet == nil && methodTypes == nil {
 			return "", false, nil
 		}
+	}
+	if identityClass != nil && call != nil {
+		typeKey = methodArgumentIdentityKeyForClass(call.Arguments, types, identityClass, overloads.Classes)
 	}
 	set := methodTypes[function.Name]
 	name := ""

@@ -40,6 +40,8 @@ The examples cover:
 - `static_methods.gpp` — class-qualified factory and parsing methods.
 - `inheritance.gpp` — multiple parent fields and methods, overrides dispatched
   through both parent types, and qualified parent access.
+- `composition_conflicts.gpp` — conflicting parent fields and methods,
+  per-parent `super` initialization, override dispatch, and typed overloads.
 - `imports.gpp` — ordinary grouped Go imports and aliases.
 - `overloading.gpp` — method/function overloading, typed overloads, named calls,
   and default parameters.

@@ -713,11 +713,7 @@ func effectiveMethodDescriptors(class *ClassDecl, classes map[string]*ClassDecl,
 			continue
 		}
 		result = append(result, methodDescriptor{Method: method, Owner: class.Name})
-		arity, err := parameterCount(methodParametersSource(method))
-		if err != nil {
-			return nil, err
-		}
-		seen[method.Name+fmt.Sprintf("/%d", arity)] = true
+		seen[methodIdentityKeyForClass(method, class, classes)] = true
 	}
 	for parentIndex, parentName := range classParentNames(class) {
 		parent, ok := classes[parentName]
@@ -734,11 +730,7 @@ func effectiveMethodDescriptors(class *ClassDecl, classes map[string]*ClassDecl,
 		substitutions := classTypeSubstitutions(parent, class.ParentAST[parentIndex])
 		for _, descriptor := range inherited {
 			descriptor.Method = substituteMethodTypes(descriptor.Method, substitutions)
-			arity, err := parameterCount(methodParametersSource(descriptor.Method))
-			if err != nil {
-				return nil, err
-			}
-			key := descriptor.Method.Name + fmt.Sprintf("/%d", arity)
+			key := methodIdentityKeyForClass(descriptor.Method, class, classes)
 			if seen[key] {
 				continue
 			}
@@ -748,6 +740,19 @@ func effectiveMethodDescriptors(class *ClassDecl, classes map[string]*ClassDecl,
 			result = append(result, descriptor)
 			seen[key] = true
 		}
+	}
+	_, ambiguous, err := resolveInterfaceMethods(class, classes, map[*ClassDecl]bool{})
+	if err != nil {
+		return nil, err
+	}
+	if len(ambiguous) > 0 {
+		filtered := result[:0]
+		for _, descriptor := range result {
+			if _, isAmbiguous := ambiguous[methodIdentityKeyForClass(descriptor.Method, class, classes)]; !isAmbiguous {
+				filtered = append(filtered, descriptor)
+			}
+		}
+		result = filtered
 	}
 	return result, nil
 }

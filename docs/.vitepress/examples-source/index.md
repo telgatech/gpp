@@ -33,6 +33,7 @@ The example pages show complete source files and the command to run each example
 - [Write reusable generic code](/examples/generics) — Write reusable generic code.
 - [Function and method overloading](/examples/overloading-gpp) — method/function overloading, typed overloads, named calls, and default parameters.
 - [Class composition](/examples/inheritance-gpp) — multiple parent fields and methods, overrides dispatched through both parent types, and qualified parent access.
+- [Resolve composition conflicts](/examples/composition-conflicts-gpp) — conflicting parent fields and methods, per-parent `super` initialization, override dispatch, and typed overloads.
 - [Constructor overloading](/examples/init-constructors-gpp) — overloaded `init` constructors selected by argument type and count, including a constructor with multiple arguments.
 - [Polymorphism](/examples/polymorphism-gpp) — derived instances flowing through base-typed variables, parameters, results, and fields; virtual dispatch and shared mutation.
 - [Multi-type extension methods](/examples/multi-extension-gpp) — one extension block shared by strings and slices, including a generic extension method.

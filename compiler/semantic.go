@@ -880,6 +880,13 @@ func validateClass(pkg *PackageSymbols, class *ClassDecl) error {
 		parameter    []parameterInfo
 	}
 	methods := map[string][]methodEntry{}
+	classTypes := map[string]*ClassDecl{}
+	for name, candidate := range pkg.Classes {
+		classTypes[name] = candidate
+	}
+	for name, candidate := range pkg.ImportedClasses {
+		classTypes[name] = candidate
+	}
 	for index, method := range class.Methods {
 		if method.Name == "_afterInit" {
 			if method.IsStatic {
@@ -920,7 +927,7 @@ func validateClass(pkg *PackageSymbols, class *ClassDecl) error {
 		if err != nil {
 			return methodDiagnosticf(class, &method, "class %s method %s has invalid parameters: %w", class.Name, method.Name, err)
 		}
-		typeKey := parameterSignatureKey(parameters)
+		typeKey := methodParameterIdentityKeyForClass(method, class, classTypes)
 		genericArity := len(method.TypeParamsAST)
 		methodKey := method.Name
 		if method.IsStatic {
@@ -951,14 +958,7 @@ func validateClass(pkg *PackageSymbols, class *ClassDecl) error {
 			name := class.Methods[method.index].Name
 			goName := overloadedName(name, method.arity)
 			if arityCounts[method.arity] > 1 {
-				typeKey := method.typeKey
-				for _, other := range classMethods {
-					if other.typeKey == method.typeKey && other.genericArity != method.genericArity {
-						typeKey += fmt.Sprintf("\x00generic_%d", method.genericArity)
-						break
-					}
-				}
-				goName = overloadedTypedName(name, method.arity, typeKey)
+				goName = overloadedMethodGoName(name, method.arity, method.typeKey, method.genericArity)
 			}
 			class.Methods[method.index].GoName = goName
 		}
@@ -1105,6 +1105,13 @@ func overloadedName(name string, arity int) string {
 
 func overloadedTypedName(name string, arity int, typeKey string) string {
 	return fmt.Sprintf("%s__gpp_%d_%s", name, arity, mangleTypeKey(typeKey))
+}
+
+func overloadedMethodGoName(name string, arity int, typeKey string, genericArity int) string {
+	if genericArity > 0 {
+		typeKey += fmt.Sprintf("\x00generic_%d", genericArity)
+	}
+	return overloadedTypedName(name, arity, typeKey)
 }
 
 func mangleTypeKey(typeKey string) string {
@@ -1942,7 +1949,7 @@ func validateAmbiguousMemberAccess(model *SemanticModel, pkg *PackageSymbols, cl
 			access = append(access, "this."+qualifier+"."+member)
 		}
 
-		return classDiagnosticf(class, "class %s method %s has ambiguous member %s; qualify access as %s", class.Name, method.Name, member, strings.Join(access, " or "))
+		return classDiagnosticf(class, "ambiguous selector this.%s; qualify as %s", member, strings.Join(access, " or "))
 	}
 
 	return nil
@@ -2132,12 +2139,82 @@ func ambiguousMembers(model *SemanticModel, pkg *PackageSymbols, class *ClassDec
 
 	ambiguous := map[string][]string{}
 	for name, paths := range members {
-		if len(paths) > 1 {
+		if len(paths) > 1 && !distinctInheritedMethodOverloads(model, pkg, class, name, paths) {
 			ambiguous[name] = paths
 		}
 	}
 
 	return ambiguous, nil
+}
+
+func distinctInheritedMethodOverloads(model *SemanticModel, pkg *PackageSymbols, class *ClassDecl, name string, paths []string) bool {
+	seenSignatures := map[string]bool{}
+	classes := map[string]*ClassDecl{}
+	if pkg != nil {
+		for className, candidate := range pkg.Classes {
+			classes[className] = candidate
+		}
+		for className, candidate := range pkg.ImportedClasses {
+			classes[className] = candidate
+		}
+	}
+	for _, path := range paths {
+		owner, ok := inheritedMemberPathOwner(model, pkg, class, path)
+		if !ok {
+			return false
+		}
+		for _, field := range owner.Fields {
+			if field.Name == name {
+				return false
+			}
+		}
+		foundMethod := false
+		for _, method := range owner.Methods {
+			if method.Name != name || method.IsStatic {
+				continue
+			}
+			foundMethod = true
+			signature := methodIdentityKeyForClass(method, class, classes)
+			if seenSignatures[signature] {
+				return false
+			}
+			seenSignatures[signature] = true
+		}
+		if !foundMethod {
+			return false
+		}
+	}
+	return len(seenSignatures) > 1
+}
+
+func inheritedMemberPathOwner(model *SemanticModel, pkg *PackageSymbols, class *ClassDecl, path string) (*ClassDecl, bool) {
+	for _, parentName := range classParentNames(class) {
+		prefix := parentName + "."
+		if !strings.HasPrefix(path, prefix) {
+			continue
+		}
+		parent := pkg.Classes[parentName]
+		if parent == nil {
+			parent = pkg.ImportedClasses[parentName]
+		}
+		if parent == nil && model != nil && class.Owner != nil {
+			if ownerPackage := model.Packages[class.Owner.Package]; ownerPackage != nil {
+				parent = ownerPackage.Classes[parentName]
+				if parent == nil {
+					parent = ownerPackage.ImportedClasses[parentName]
+				}
+			}
+		}
+		if parent == nil {
+			return nil, false
+		}
+		remainder := strings.TrimPrefix(path, prefix)
+		if !strings.Contains(remainder, ".") {
+			return parent, true
+		}
+		return inheritedMemberPathOwner(model, pkg, parent, remainder)
+	}
+	return nil, false
 }
 
 func classMembers(model *SemanticModel, pkg *PackageSymbols, class *ClassDecl, cache map[*ClassDecl]map[string][]string, visiting map[*ClassDecl]bool) (map[string][]string, error) {
