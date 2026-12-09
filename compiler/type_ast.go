@@ -109,6 +109,7 @@ func (field *StructFieldNode) Span() Span {
 
 type StructType struct {
 	Fields    []StructFieldNode
+	GPPRecord bool
 	SpanValue Span
 }
 
@@ -416,7 +417,13 @@ func (parser *typeParser) parse() (TypeNode, error) {
 	arguments := []TypeNode{}
 	if parser.take("[") {
 		for parser.index < len(parser.tokens) && parser.tokens[parser.index].Text != "]" {
-			argument, err := parser.parse()
+			var argument TypeNode
+			var err error
+			if parser.peek(0, "struct") && parser.peek(1, "(") {
+				argument, err = parser.parseGPPRecordType()
+			} else {
+				argument, err = parser.parse()
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -505,6 +512,36 @@ func (parser *typeParser) parseStructType() (TypeNode, error) {
 	}
 	parser.index = close + 1
 	return &StructType{Fields: fields, SpanValue: spanFrom(start.Span, parser.tokens[close].Span)}, nil
+}
+
+func (parser *typeParser) parseGPPRecordType() (TypeNode, error) {
+	start := parser.tokens[parser.index]
+	parser.index += 2
+	close, ok := parser.findClosing("(")
+	if !ok {
+		return nil, fmt.Errorf("unterminated struct record type")
+	}
+	fields := []StructFieldNode{}
+	seen := map[string]bool{}
+	for _, part := range splitExpressionTokens(parser.tokens[parser.index:close]) {
+		clean := significantSyntaxTokens(part)
+		colon := topLevelToken(clean, ":")
+		if colon != 1 || clean[0].Kind != TokenIdentifier || colon+1 >= len(clean) {
+			return nil, fmt.Errorf("struct record type fields must use name: type syntax")
+		}
+		name := clean[0].Text
+		if seen[name] {
+			return nil, fmt.Errorf("struct record type repeats field %s", name)
+		}
+		seen[name] = true
+		fieldType, err := ParseTypeTokens(clean[colon+1:])
+		if err != nil || fieldType == nil {
+			return nil, fmt.Errorf("invalid type for struct record field %s", name)
+		}
+		fields = append(fields, StructFieldNode{Names: []string{name}, Type: fieldType, SpanValue: tokenSpan(clean)})
+	}
+	parser.index = close + 1
+	return &StructType{Fields: fields, GPPRecord: true, SpanValue: spanFrom(start.Span, parser.tokens[close].Span)}, nil
 }
 
 func (parser *typeParser) parseInterfaceType() (TypeNode, error) {
@@ -929,6 +966,20 @@ func typeNodeSource(typeNode TypeNode) (string, error) {
 		}
 		return "func(" + parameters + ") (" + strings.Join(results, ", ") + ")", nil
 	case *StructType:
+		if value.GPPRecord {
+			parts := make([]string, 0, len(value.Fields))
+			for _, field := range value.Fields {
+				if len(field.Names) != 1 {
+					return "", fmt.Errorf("invalid GPP record type field")
+				}
+				typeText, err := typeNodeSource(field.Type)
+				if err != nil {
+					return "", err
+				}
+				parts = append(parts, field.Names[0]+": "+typeText)
+			}
+			return "struct(" + strings.Join(parts, ", ") + ")", nil
+		}
 		parts := make([]string, 0, len(value.Fields))
 		for _, field := range value.Fields {
 			typeText, err := typeNodeSource(field.Type)
@@ -1039,7 +1090,7 @@ func substituteTypeParameters(typeNode TypeNode, substitutions map[string]TypeNo
 		for index := range fields {
 			fields[index].Type = substituteTypeParameters(fields[index].Type, substitutions)
 		}
-		return &StructType{Fields: fields, SpanValue: value.SpanValue}
+		return &StructType{Fields: fields, GPPRecord: value.GPPRecord, SpanValue: value.SpanValue}
 	case *InterfaceType:
 		embeds := make([]TypeNode, len(value.Embeds))
 		for index, embed := range value.Embeds {

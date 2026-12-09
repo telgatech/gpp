@@ -33,8 +33,8 @@ The examples cover:
   multi-parameter `Pair[A, B]`, explicit type arguments, and methods whose
   fields and signatures use those parameters; also generic free and static
   functions.
-- `containers.gpp` — typed `Set`, `Stack`, `Queue`, `Deque`, `List`, and
-  comparator-based `PriorityQueue` from the bundled `gpp/container` package.
+- `containers.gpp` — typed containers from the bundled `gpp/container` package,
+  storing primitive values, classes, named structs, and anonymous structs.
 - `cache.gpp` — an experimental typed cache with GOB serialization, TTLs, and
   load-on-miss behavior.
 - `static_methods.gpp` — class-qualified factory and parsing methods.

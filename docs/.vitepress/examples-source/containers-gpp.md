@@ -1,6 +1,6 @@
 # Generic containers
 
-typed `Set`, `Stack`, `Queue`, `Deque`, `List`, and comparator-based `PriorityQueue` from the bundled `gpp/container` package.
+typed containers from the bundled `gpp/container` package, storing primitive values, classes, named structs, and anonymous structs.
 
 Run it from the repository root:
 
@@ -16,6 +16,23 @@ import (
 	"fmt"
 	ctr "gpp/container"
 )
+
+struct BuildResult {
+	Name string
+	Passed bool
+}
+
+class Job {
+	Name string
+
+	func init(name string) {
+		this.Name = name
+	}
+
+	func Label() string {
+		return "job: " + this.Name
+	}
+}
 
 func main() {
 	var tags ctr.Set[string]
@@ -36,6 +53,12 @@ func main() {
 	lastAction, hasAction := undo.Pop()
 	fmt.Println("stack:", lastAction, hasAction)
 
+	var jobStack ctr.Stack[*Job]
+	jobStack.Push(Job("compile"))
+	jobStack.Push(Job("package"))
+	lastJob, hasJob := jobStack.Pop()
+	fmt.Println("class stack:", lastJob.Label(), hasJob)
+
 	var jobs ctr.Queue[string]
 	jobs.Enqueue("compile")
 	jobs.Enqueue("package")
@@ -55,8 +78,21 @@ func main() {
 	history.PushFront("received")
 	fmt.Println("list:", history.Values())
 
+	var results ctr.List[BuildResult]
+	results.PushBack(BuildResult(Name: "compile", Passed: true))
+	results.PushBack(BuildResult(Name: "package", Passed: false))
+	firstResult := results.Values()[0]
+	fmt.Println("struct list:", firstResult.Name, firstResult.Passed)
+
+	var summaries ctr.List[struct(Name: string, Count: int)]
+	summaries.PushBack(struct(Name: "compile", Count: 3))
+	summaries.PushBack(struct(Name: "package", Count: 2))
+	// summaries.PushBack(struct(XName: "package", Count: 2))
+	firstSummary := summaries.Values()[0]
+	fmt.Println("anonymous struct list:", firstSummary.Name, firstSummary.Count)
+
 	priorities := ctr.NewPriorityQueue[int](func(left, right int) bool {
-		return left < right
+			return left < right
 	})
 	priorities.Push(8)
 	priorities.Push(3)

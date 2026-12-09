@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-09
+
+- Added GPP-style `struct(...)` type arguments for generic container declarations and clearer type mismatch diagnostics that show record shapes instead of generated Go names.
+- Expanded the containers example and reference to cover classes, named and anonymous structs, and the public API for each container.
+- Removed the duplicate “Transform collections” recipe; the slices example remains under “Slices and arrays.”
+
 ## 2026-12-07
 
 - Added `gpp run -` to compile and run GPP source from stdin, then discard the temporary source and generated workspace by default.

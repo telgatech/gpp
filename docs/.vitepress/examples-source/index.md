@@ -17,7 +17,6 @@ The example pages show complete source files and the command to run each example
 - [Interfaces](/examples/interfaces-gpp) — concise named interface declarations and implicit Go interface satisfaction.
 - [Model a domain with classes](/examples/classes) — Model a domain with classes.
 - [Represent a process with enums](/examples/enums) — Represent a process with enums.
-- [Transform collections](/examples/collections) — Transform collections.
 - [Safe access](/examples/safe-access-gpp) — explicit `?.` safe access for nullable class values.
 - [Exception handling](/examples/exceptions-gpp) — automatic trailing-error promotion, `throw`, typed, multi-type, and catch-all handlers, `finally`, custom GPP errors, and explicit error capture.
 - [Catch errors in expressions](/examples/expr-catch-gpp) — error-only `??` fallbacks, chaining, and a successful nil result that passes through without evaluating the fallback.
@@ -54,7 +53,7 @@ The example pages show complete source files and the command to run each example
 - [Typed templates](/examples/tpl-gpp) — typed template declarations, standard `html/template` actions, static `tpl.Name` execution, dynamic `tpl.Execute`, path metadata, ad-hoc source execution, and registered template functions. The page also includes its companion resource files: `tpl_external.gpp.tpl`.
 - [Typed SQL queries](/examples/sql-gpp) — direct full-SQL access through `gpp/sql`, with typed scalar and struct results, the shared `Executor` interface, and queries through both a database handle and an active transaction.
 - [Strongly typed result sets](/examples/typed-resultsets) — Strongly typed result sets.
-- [Generic containers](/examples/containers-gpp) — typed `Set`, `Stack`, `Queue`, `Deque`, `List`, and comparator-based `PriorityQueue` from the bundled `gpp/container` package.
+- [Generic containers](/examples/containers-gpp) — typed containers from the bundled `gpp/container` package, storing primitive values, classes, named structs, and anonymous structs.
 - [Typed cache](/examples/cache-gpp) — an experimental typed cache with GOB serialization, TTLs, and load-on-miss behavior.
 - [Cache expensive results](/examples/cache) — Cache expensive results.
 - [Scheduled jobs](/examples/cron-gpp) — related annotated jobs grouped on a `cron.Cron` instance, explicit startup, context-aware callbacks, and graceful shutdown.

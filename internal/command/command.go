@@ -7,7 +7,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/ast"
 	"go/build"
+	"go/format"
 	"go/parser"
 	"go/token"
 	"io"
@@ -1677,7 +1679,7 @@ func runGoCommand(directory string, args ...string) error {
 			_, _ = os.Stdout.Write(stdout.Bytes())
 		}
 		if output := cleanBackendOutput(stderr.String(), directory); output != "" {
-			return newBackendDiagnosticError(output)
+			return newBackendDiagnosticErrorInDirectory(output, directory)
 		}
 		return fmt.Errorf("Go backend failed: %w", err)
 	}
@@ -1724,7 +1726,7 @@ func runGoProgramIn(directory string, workingDirectory string, arguments []strin
 			_, _ = os.Stdout.Write(stdout.Bytes())
 		}
 		if output := cleanBackendOutput(stderr.String(), directory); output != "" {
-			return newBackendDiagnosticError(output)
+			return newBackendDiagnosticErrorInDirectory(output, directory)
 		}
 		return fmt.Errorf("Go backend failed: %w", err)
 	}
@@ -1778,9 +1780,20 @@ var backendPositionedDiagnostic = regexp.MustCompile(`^(.+):([0-9]+):([0-9]+): (
 var backendLineDiagnostic = regexp.MustCompile(`^(.+):([0-9]+): (.*)$`)
 var backendGeneratedExtensionName = regexp.MustCompile(`\bGpp(?:Prelude)?Ext_[A-Za-z0-9_]+_[0-9a-f]{8}\b`)
 var backendAmbiguousInterfaceArgument = regexp.MustCompile(`^cannot use (.+?) \(variable of type .+?\) as (.+?) value in argument to [^:]+: .* does not implement .* \(ambiguous selector (?:[^.)]*\.)?([A-Za-z_][A-Za-z0-9_]*)\)$`)
+var backendGeneratedRecordMismatch = regexp.MustCompile(`^cannot use __gpp_record_[0-9a-f]+(?:\{…\})? \(value of struct type (__gpp_record_[0-9a-f]+)\) as (__gpp_record_[0-9a-f]+) value in argument to (.+)$`)
 
-func sourceFacingBackendMessage(message string) string {
+func sourceFacingBackendMessage(message string, recordShapes map[string]string) string {
 	message = backendAmbiguousInterfaceArgument.ReplaceAllString(message, "cannot use $1 as $2: ambiguous selector $3")
+	if match := backendGeneratedRecordMismatch.FindStringSubmatch(message); match != nil {
+		actual, expected := recordShapes[match[1]], recordShapes[match[2]]
+		if actual == "" {
+			actual = match[1]
+		}
+		if expected == "" {
+			expected = match[2]
+		}
+		message = fmt.Sprintf("cannot use %s as %s in argument to %s", actual, expected, match[3])
+	}
 	return backendGeneratedExtensionName.ReplaceAllStringFunc(message, func(generated string) string {
 		name := strings.TrimPrefix(generated, "GppPreludeExt_")
 		name = strings.TrimPrefix(name, "GppExt_")
@@ -1795,6 +1808,14 @@ func sourceFacingBackendMessage(message string) string {
 }
 
 func newBackendDiagnosticError(output string) backendDiagnosticError {
+	return parseBackendDiagnosticError(output, nil)
+}
+
+func newBackendDiagnosticErrorInDirectory(output, directory string) backendDiagnosticError {
+	return parseBackendDiagnosticError(output, generatedRecordShapes(directory))
+}
+
+func parseBackendDiagnosticError(output string, recordShapes map[string]string) backendDiagnosticError {
 	result := backendDiagnosticError{}
 	seenDiagnostics := map[struct {
 		file    string
@@ -1806,7 +1827,7 @@ func newBackendDiagnosticError(output string) backendDiagnosticError {
 		if match := backendPositionedDiagnostic.FindStringSubmatch(line); match != nil {
 			lineNumber, _ := strconv.Atoi(match[2])
 			column, _ := strconv.Atoi(match[3])
-			message := sourceFacingBackendMessage(match[4])
+			message := sourceFacingBackendMessage(match[4], recordShapes)
 			key := struct {
 				file    string
 				line    int
@@ -1826,7 +1847,7 @@ func newBackendDiagnosticError(output string) backendDiagnosticError {
 		}
 		if match := backendLineDiagnostic.FindStringSubmatch(line); match != nil {
 			lineNumber, _ := strconv.Atoi(match[2])
-			message := sourceFacingBackendMessage(match[3])
+			message := sourceFacingBackendMessage(match[3], recordShapes)
 			key := struct {
 				file    string
 				line    int
@@ -1844,9 +1865,58 @@ func newBackendDiagnosticError(output string) backendDiagnosticError {
 			}})
 			continue
 		}
-		result.lines = append(result.lines, backendOutputLine{text: sourceFacingBackendMessage(line)})
+		result.lines = append(result.lines, backendOutputLine{text: sourceFacingBackendMessage(line, recordShapes)})
 	}
 	return result
+}
+
+func generatedRecordShapes(directory string) map[string]string {
+	shapes := map[string]string{}
+	_ = filepath.WalkDir(directory, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil || entry.IsDir() || filepath.Ext(path) != ".go" {
+			return nil
+		}
+		source, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, source, 0)
+		if err != nil {
+			return nil
+		}
+		for _, declaration := range file.Decls {
+			group, ok := declaration.(*ast.GenDecl)
+			if !ok || group.Tok != token.TYPE {
+				continue
+			}
+			for _, specification := range group.Specs {
+				typeSpec, ok := specification.(*ast.TypeSpec)
+				if !ok || !strings.HasPrefix(typeSpec.Name.Name, "__gpp_record_") {
+					continue
+				}
+				structure, ok := typeSpec.Type.(*ast.StructType)
+				if !ok {
+					continue
+				}
+				fields := make([]string, 0, len(structure.Fields.List))
+				for _, field := range structure.Fields.List {
+					if len(field.Names) == 0 {
+						continue
+					}
+					var fieldType bytes.Buffer
+					if format.Node(&fieldType, token.NewFileSet(), field.Type) != nil {
+						continue
+					}
+					for _, name := range field.Names {
+						fields = append(fields, name.Name+": "+fieldType.String())
+					}
+				}
+				shapes[typeSpec.Name.Name] = "struct(" + strings.Join(fields, ", ") + ")"
+			}
+		}
+		return nil
+	})
+	return shapes
 }
 
 func cleanBackendOutput(output, directory string) string {

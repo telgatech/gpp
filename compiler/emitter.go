@@ -3310,7 +3310,7 @@ func qualifyImportedTypeNode(typeNode TypeNode, parentName string, classes map[s
 		for index := range fields {
 			fields[index].Type = qualifyImportedTypeNode(fields[index].Type, parentName, classes, importedTypes)
 		}
-		return &StructType{Fields: fields, SpanValue: value.SpanValue}
+		return &StructType{Fields: fields, GPPRecord: value.GPPRecord, SpanValue: value.SpanValue}
 	case *InterfaceType:
 		interfaceNode := &InterfaceType{Embeds: qualifyList(value.Embeds), Methods: append([]InterfaceMethodNode(nil), value.Methods...), SpanValue: value.SpanValue}
 		for index := range interfaceNode.Methods {

@@ -14,6 +14,11 @@ Each structure stores its element type directly. For example,
 `container.Queue[string]` accepts strings and returns strings; retrieving an
 element does not require a type assertion.
 
+Elements can also be class instances, named structs, or anonymous structs. The
+runnable example demonstrates all three. `Set` requires a comparable element
+type, and `OrderedMap` requires comparable keys; other containers accept any
+element type.
+
 ## Choose a container
 
 | Type | Use it for | Order |
@@ -56,6 +61,10 @@ seen.Clear()
 ```
 
 `Values` returns a new slice. Its ordering is unspecified.
+
+The full API is `New[U comparable](values ...U)`, `Add(values ...T)`,
+`Remove(value)`, `Contains(value)`, `Len()`, `IsEmpty()`, `Clear()`,
+`Values()`, `Union(other)`, `Intersect(other)`, and `Minus(other)`.
 
 Set operations return new sets and leave both inputs unchanged:
 
@@ -100,6 +109,10 @@ new slices in insertion order. `Entries` returns a snapshot slice of
 `OrderedMapEntry` values with public `Key` and `Value` fields. Iterate over the
 snapshot with GPP's `for range` syntax.
 
+The full API is `Set(key, value)`, `Get(key)`, `Contains(key)`, `Delete(key)`,
+`Len()`, `IsEmpty()`, `Clear()`, `Keys()`, `Values()`, and `Entries()`. There is
+no constructor; the zero value is ready to use.
+
 ## Stack and queue
 
 Use a stack for depth-first work and a queue for first-in, first-out work.
@@ -120,6 +133,10 @@ action, ok := undo.Pop() // "edit file", true
 
 Both types expose `Len`, `IsEmpty`, and `Clear`.
 
+`Stack` also provides `New[U any](values ...U)`, `Push(value)`, `Pop()`, and
+`Peek()`. `Queue` provides `New[U any](values ...U)`, `Enqueue(value)`,
+`Dequeue()`, and `Peek()`.
+
 ## Deque
 
 A deque supports operations at both ends. Push and pop operations are
@@ -136,6 +153,7 @@ oldest, hasOldest := recent.PopBack()
 
 `Front` and `Back` inspect either endpoint without removing it. An empty deque
 returns `(zero, false)` from `PopFront`, `PopBack`, `Front`, and `Back`.
+It also provides `New[U any](values ...U)`, `Len()`, `IsEmpty()`, and `Clear()`.
 
 ## List
 
@@ -154,6 +172,8 @@ last, ok := history.PopBack()
 
 `Values` returns a new front-to-back slice. `Front`, `Back`, `PopFront`, and
 `PopBack` return `(zero, false)` when the list is empty.
+The full API also includes `New[U any](values ...U)`, `PushFront(value)`,
+`PushBack(value)`, `Len()`, `IsEmpty()`, and `Clear()`.
 
 ## Ring
 
@@ -177,6 +197,8 @@ schedule.Move(-1)                          // wraps to "package"
 accepts positive or negative steps. `RemoveCurrent` removes the current value
 and makes its successor current. `Values` returns the sequence from its first
 value to its last, independent of the current position.
+The full API also includes `New[U any](values ...U)`, `PushFront(value)`,
+`PushBack(value)`, `Len()`, `IsEmpty()`, and `Clear()`.
 
 ## Priority queue
 
@@ -198,6 +220,8 @@ next, ok := queue.Pop() // 3, true
 The comparator must define a consistent strict ordering and must not be nil.
 Passing nil panics during construction. Empty `Peek` and `Pop` return
 `(zero, false)`.
+`NewPriorityQueue` accepts optional initial values after the comparator. The
+queue also provides `Push(value)`, `Len()`, `IsEmpty()`, and `Clear()`.
 
 ## Shared behavior
 

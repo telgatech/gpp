@@ -23,7 +23,6 @@ import queue from '../../../examples/queue.gpp?raw'
 import regexp from '../../../examples/regexp.gpp?raw'
 import safeAccess from '../../../examples/safe_access.gpp?raw'
 import serialization from '../../../examples/serialization.gpp?raw'
-import slices from '../../../examples/slices.gpp?raw'
 import sqlExample from '../../../examples/sql.gpp?raw'
 import workflow from '../../../examples/workflow.gpp?raw'
 import examplesIndex from '../examples-source/index.md?raw'
@@ -134,13 +133,6 @@ const groups = [
         description: 'Model named states and let switches cover every case.',
         command: 'gpp run examples/enums.gpp',
         files: [{ name: 'examples/enums.gpp', source: enums }],
-      },
-      {
-        id: 'collections',
-        title: 'Transform collections',
-        description: 'Map, filter, sort, and zip typed slices without index loops.',
-        command: 'gpp run examples/slices.gpp',
-        files: [{ name: 'examples/slices.gpp', source: slices }],
       },
       {
         id: 'exceptions',

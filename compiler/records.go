@@ -135,6 +135,11 @@ func transformRecords(src string, context constructorContext) (string, error) {
 	trial := cloneRecordContext(context.Records)
 	trialContext := context
 	trialContext.Records = trial
+	var rewriteErr error
+	src, rewriteErr = rewriteGenericRecordTypeSyntaxAST(src, trialContext)
+	if rewriteErr != nil {
+		return "", rewriteErr
+	}
 
 	env := collectRecordValueTypes(src, trialContext)
 	speculative, err := transformRecordLiterals(src, env, trialContext, false)
@@ -433,6 +438,13 @@ func lowerRecordOnlyStatement(statement Stmt, context constructorContext) error 
 		value.Expression = lowered
 		return err
 	case *DeclarationStmt:
+		if value.Type != nil {
+			loweredType, err := lowerGenericRecordTypeNode(value.Type, context, false)
+			if err != nil {
+				return err
+			}
+			value.Type = loweredType
+		}
 		for index := range value.Values {
 			lowered, err := lower(value.Values[index])
 			if err != nil {
@@ -565,6 +577,84 @@ func lowerRecordOnlyStatement(statement Stmt, context constructorContext) error 
 		return lowerRecordOnlyBlock(value, context)
 	}
 	return nil
+}
+
+// lowerGenericRecordTypeNode gives GPP record shapes used as generic type
+// arguments the same generated type as matching struct(...) values.
+func lowerGenericRecordTypeNode(typeNode TypeNode, context constructorContext, inGenericArgument bool) (TypeNode, error) {
+	if typeNode == nil {
+		return nil, nil
+	}
+	switch value := typeNode.(type) {
+	case *NamedType:
+		arguments := append([]TypeNode(nil), value.Arguments...)
+		for index := range arguments {
+			lowered, err := lowerGenericRecordTypeNode(arguments[index], context, true)
+			if err != nil {
+				return nil, err
+			}
+			arguments[index] = lowered
+		}
+		copy := *value
+		copy.Arguments = arguments
+		return &copy, nil
+	case *StructType:
+		fields := append([]StructFieldNode(nil), value.Fields...)
+		for index := range fields {
+			lowered, err := lowerGenericRecordTypeNode(fields[index].Type, context, inGenericArgument)
+			if err != nil {
+				return nil, err
+			}
+			fields[index].Type = lowered
+		}
+		if !value.GPPRecord || !inGenericArgument {
+			copy := *value
+			copy.Fields = fields
+			return &copy, nil
+		}
+		recordFields := make([]recordFieldType, 0, len(fields))
+		for _, field := range fields {
+			if len(field.Names) != 1 {
+				return nil, fmt.Errorf("struct record type fields must use one field name")
+			}
+			fieldType, err := typeNodeSource(field.Type)
+			if err != nil || strings.TrimSpace(fieldType) == "" {
+				return nil, fmt.Errorf("invalid type for struct record field %s", field.Names[0])
+			}
+			recordFields = append(recordFields, recordFieldType{Name: field.Names[0], Type: strings.TrimSpace(fieldType)})
+		}
+		if context.Records == nil {
+			return nil, fmt.Errorf("struct record type requires record lowering")
+		}
+		shape := context.Records.register(recordFields)
+		return &NamedType{Parts: []string{shape.GoName}, SpanValue: value.SpanValue}, nil
+	case *PointerType:
+		element, err := lowerGenericRecordTypeNode(value.Element, context, inGenericArgument)
+		copy := *value
+		copy.Element = element
+		return &copy, err
+	case *SliceType:
+		element, err := lowerGenericRecordTypeNode(value.Element, context, inGenericArgument)
+		copy := *value
+		copy.Element = element
+		return &copy, err
+	case *ArrayType:
+		element, err := lowerGenericRecordTypeNode(value.Element, context, inGenericArgument)
+		copy := *value
+		copy.Element = element
+		return &copy, err
+	case *MapType:
+		key, err := lowerGenericRecordTypeNode(value.Key, context, inGenericArgument)
+		if err != nil {
+			return nil, err
+		}
+		element, err := lowerGenericRecordTypeNode(value.Value, context, inGenericArgument)
+		copy := *value
+		copy.Key, copy.Value = key, element
+		return &copy, err
+	default:
+		return typeNode, nil
+	}
 }
 
 func lowerRecordOnlyExpr(expression ExprNode, context constructorContext) (result ExprNode, resultErr error) {
@@ -810,6 +900,113 @@ func transformRecordLiterals(src string, valueTypes map[string]string, context c
 		return transformed, err
 	}
 	return "", fmt.Errorf("record literal could not be represented by the body AST")
+}
+
+type recordTypeSourceEdit struct {
+	start int
+	end   int
+	text  string
+}
+
+func rewriteGenericRecordTypeSyntaxAST(src string, context constructorContext) (string, error) {
+	tokens, err := LexSource("record type", src)
+	if err != nil || !tokenSequence(tokens, "struct", "(") {
+		return src, nil
+	}
+	functions := parseTopLevelFunctions("record type", "main", src, 0, src, "", 0)
+	blocks := make([]*BlockStmt, 0, len(functions))
+	for _, function := range functions {
+		if function != nil && function.Method.BodyAST != nil {
+			blocks = append(blocks, function.Method.BodyAST)
+		}
+	}
+	if len(blocks) == 0 {
+		return src, nil
+	}
+	edits := []recordTypeSourceEdit{}
+	var rewriteErr error
+	for _, block := range blocks {
+		collectRecordDeclarationStatements(block, func(declaration *DeclarationStmt) {
+			if declaration.Type == nil || rewriteErr != nil {
+				return
+			}
+			original := declaration.Type
+			declaration.Type, rewriteErr = lowerGenericRecordTypeNode(original, context, false)
+			if rewriteErr == nil {
+				rewriteErr = collectGenericRecordTypeEdits(original, declaration.Type, false, &edits)
+			}
+		})
+		if rewriteErr != nil {
+			return "", rewriteErr
+		}
+	}
+	if len(edits) == 0 {
+		return src, nil
+	}
+	sort.Slice(edits, func(i, j int) bool { return edits[i].start > edits[j].start })
+	for _, edit := range edits {
+		if edit.start < 0 || edit.end > len(src) || edit.start >= edit.end {
+			return src, nil
+		}
+		src = src[:edit.start] + edit.text + src[edit.end:]
+	}
+	return src, nil
+}
+
+func collectGenericRecordTypeEdits(original, lowered TypeNode, inGenericArgument bool, edits *[]recordTypeSourceEdit) error {
+	switch source := original.(type) {
+	case *NamedType:
+		target, ok := lowered.(*NamedType)
+		if !ok {
+			return nil
+		}
+		for index := range source.Arguments {
+			if index < len(target.Arguments) {
+				if err := collectGenericRecordTypeEdits(source.Arguments[index], target.Arguments[index], true, edits); err != nil {
+					return err
+				}
+			}
+		}
+	case *StructType:
+		if source.GPPRecord && inGenericArgument {
+			name, err := typeNodeSource(lowered)
+			if err != nil {
+				return err
+			}
+			span := source.SpanValue
+			*edits = append(*edits, recordTypeSourceEdit{start: span.Start, end: span.End, text: name})
+			return nil
+		}
+		if target, ok := lowered.(*StructType); ok {
+			for index := range source.Fields {
+				if index < len(target.Fields) {
+					if err := collectGenericRecordTypeEdits(source.Fields[index].Type, target.Fields[index].Type, inGenericArgument, edits); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	case *PointerType:
+		if target, ok := lowered.(*PointerType); ok {
+			return collectGenericRecordTypeEdits(source.Element, target.Element, inGenericArgument, edits)
+		}
+	case *SliceType:
+		if target, ok := lowered.(*SliceType); ok {
+			return collectGenericRecordTypeEdits(source.Element, target.Element, inGenericArgument, edits)
+		}
+	case *ArrayType:
+		if target, ok := lowered.(*ArrayType); ok {
+			return collectGenericRecordTypeEdits(source.Element, target.Element, inGenericArgument, edits)
+		}
+	case *MapType:
+		if target, ok := lowered.(*MapType); ok {
+			if err := collectGenericRecordTypeEdits(source.Key, target.Key, inGenericArgument, edits); err != nil {
+				return err
+			}
+			return collectGenericRecordTypeEdits(source.Value, target.Value, inGenericArgument, edits)
+		}
+	}
+	return nil
 }
 
 func rewriteLetSyntaxAST(src string) (string, bool) {
