@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/public/banner.png" alt="Write less. Do more. A superset of Go that helps you get more done faster!" width="100%">
+  <img src="docs/public/banner.png" alt="Go, reimagined. An expressive programming language built for developer productivity, with full access to Go's standard library and package ecosystem." width="100%">
   <p>
     <a href="https://github.com/telgatech/gpp/actions/workflows/ci.yml"><img src="https://github.com/telgatech/gpp/actions/workflows/ci.yml/badge.svg" alt="Build and smoke tests"></a>
     <a href="https://github.com/telgatech/gpp/actions/workflows/docs.yml"><img src="https://github.com/telgatech/gpp/actions/workflows/docs.yml/badge.svg" alt="Documentation deployment"></a>

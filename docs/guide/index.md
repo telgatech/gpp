@@ -1,8 +1,9 @@
 # Guide to GPP
 
-If you know Go, you already have a solid foundation for GPP. GPP builds on Go
-with powerful constructs that help you write less, do more, and ship faster.
-Learn the essentials in an afternoon and get productive right away.
+If you know Go, you already have a solid foundation for GPP. GPP is an
+expressive programming language built for developer productivity, with full
+access to Go's standard library and package ecosystem. Learn the essentials in
+an afternoon and get productive right away.
 
 Happy learning and building!
 

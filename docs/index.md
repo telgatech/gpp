@@ -1,10 +1,10 @@
 ---
 layout: home
-description: A superset of Go that helps you get more done faster!
+description: Go, reimagined.
 
 hero:
-  text: Write less. Do more.
-  tagline: "A superset of Go that helps you get more done faster!"
+  text: Go, reimagined.
+  tagline: "An expressive programming language built for developer productivity, \nwith full access to Go's standard library and package ecosystem."
   actions:
     - theme: brand
       text: Take a quick tour
