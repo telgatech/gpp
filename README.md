@@ -21,6 +21,10 @@ GPP adds expressive language features while keeping Go packages, generated
 code, and the familiar build toolchain in reach. The guides below explain each
 feature with examples.
 
+GPP can act as a drop-in replacement for the build, run, and test commands in
+existing Go projects: Go-only package targets and standard flags pass through
+unchanged. Add `.gpp` files whenever you want GPP features.
+
 ### Language features
 
 - **[Classes](docs/guide/classes.md)** — Group fields and methods around an
@@ -174,6 +178,10 @@ compiler workspace rather than beside the GPP source:
 ```bash
 gpp build examples/hello.gpp -o ./hello
 ```
+
+For Go-only packages, `gpp build` forwards Go package targets and build flags
+to `go build`, so existing modules can build without source changes. Pass a
+`.gpp` file or a directory containing GPP source to invoke the GPP compiler.
 
 Compiler warnings are hidden by default. Pass `-warnings` to show them:
 

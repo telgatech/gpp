@@ -43,6 +43,13 @@ gpp build -warnings -module example.com/myapp -o ./app
 gpp run -module example.com/myapp
 ```
 
+For a Go package with no GPP source, `gpp build` forwards the package target and
+Go build flags to `go build`, preserving Go's output and exit status. Existing
+Go modules can use commands such as `gpp build -race ./...` without changing
+their source. Go-only targets passed to `gpp run` and `gpp test` likewise use
+`go run` and `go test`. To compile GPP, pass a `.gpp` file or a directory
+containing GPP source.
+
 Generated Go is kept in a stable per-project directory under the system cache.
 Set `GPP_CACHE` to choose the cache root, or `-output` to select a workspace
 directory directly:

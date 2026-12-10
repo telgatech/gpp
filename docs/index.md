@@ -105,6 +105,11 @@ type="button"
 </details>
 
 <details>
+<summary>Can GPP be a drop-in replacement for an existing Go project?</summary>
+<p>Yes, you can use <code>gpp build</code>, <code>gpp run</code>, and <code>gpp test</code> with Go-only targets and standard Go flags; GPP passes them through to the Go toolchain without requiring source changes. Add <code>.gpp</code> files whenever you want to use GPP features. See the <a href="/guide/project-cli">project CLI guide</a>.</p>
+</details>
+
+<details>
 <summary>Can I adopt GPP gradually?</summary>
 <p>Yes. Start with familiar Go syntax and compile <code>.go</code> files with <code>gpp run</code>. Add GPP features like classes or named arguments when they help, and keep existing Go code alongside it. See <a href="/guide/interop">how Go and GPP work together</a>.</p>
 </details>

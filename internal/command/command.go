@@ -153,14 +153,18 @@ func commandHelp(name string) int {
 		fmt.Println("Usage: gpp init [-module path] [directory]")
 		fmt.Println("  -module path  Go module path (defaults to example.com/<directory>)")
 	case "build":
-		fmt.Println("Usage: gpp build [options] [file.gpp|file.gpp.tpl|directory]")
+		fmt.Println("Usage: gpp build [Go build flags] [package|file.go|file.gpp|directory]")
 		fmt.Println("  defaults to the current directory when no source is given")
+		fmt.Println("  Go package patterns and Go-only packages are passed to `go build`")
+		fmt.Println("  standard Go build flags work unchanged for Go targets")
+		fmt.Println("  pass a .gpp file or a directory containing GPP source to compile GPP")
 		fmt.Println("  -o path          output executable path")
 		fmt.Println("  -emit-go         retain and report generated Go source")
 		printCompileFlags()
 	case "run":
 		fmt.Println("Usage: gpp run [options] [file.gpp|file.gpp.tpl|file.go|directory|-] [-- program arguments]")
 		fmt.Println("  defaults to the current directory when no source is given")
+		fmt.Println("  Go-only targets are passed to `go run` with Go flags and program arguments")
 		fmt.Println("  `-` reads GPP source from stdin until EOF; the program cannot then read that same stdin")
 		printCompileFlags()
 	case "clean":
@@ -174,7 +178,8 @@ func commandHelp(name string) int {
 		fmt.Println("  --check       report files needing import fixes without changing them")
 		fmt.Println("  --stdout      write fixed output to stdout (exactly one file)")
 	case "test":
-		fmt.Println("Usage: gpp test [options] [directory|./...]")
+		fmt.Println("Usage: gpp test [Go test flags|GPP test options] [directory|./...]")
+		fmt.Println("  Go-only targets are passed to `go test` with Go flags unchanged")
 		printCompileFlags()
 	case "doc":
 		fmt.Println("Usage: gpp doc [options] [symbol]")
@@ -313,6 +318,9 @@ func runBuild(args []string) int {
 	if wantsHelp(args) {
 		return commandHelp("build")
 	}
+	if shouldDelegateNativeGoBuild(args) {
+		return runNativeGoBuild(args)
+	}
 	options, positional, parseErrors, code := parseCompileFlags("build", args, true)
 	if code >= 0 {
 		if code != 0 {
@@ -386,6 +394,9 @@ func runRun(args []string) int {
 			separator = index
 			break
 		}
+	}
+	if shouldDelegateNativeGoRun(args[:separator]) {
+		return runNativeGoCommand("run", args)
 	}
 	options, positional, parseErrors, code := parseCompileFlags("run", args[:separator], false)
 	if code >= 0 {
@@ -490,6 +501,9 @@ func writeStdinSource() (string, func(), error) {
 func runTest(args []string) int {
 	if wantsHelp(args) {
 		return commandHelp("test")
+	}
+	if shouldDelegateNativeGoBuild(args) {
+		return runNativeGoCommand("test", args)
 	}
 	options, positional, parseErrors, code := parseCompileFlags("test", args, false)
 	if code >= 0 {
