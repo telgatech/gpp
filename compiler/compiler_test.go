@@ -255,12 +255,12 @@ import (
 
 func main() {
     var output bytes.Buffer
-    if err := tpl.Message(&output, "first"); err != nil { panic(err) }
+    if err := TypedTemplates.Message(&output, "first"); err != nil { panic(err) }
     fmt.Println(output.String())
     if err := os.WriteFile(%q, []byte(%q), 0644); err != nil { panic(err) }
     if err := tpl.Reload(); err != nil { panic(err) }
     output.Reset()
-    if err := tpl.Message(&output, "second"); err != nil { panic(err) }
+    if err := TypedTemplates.Message(&output, "second"); err != nil { panic(err) }
     fmt.Println(output.String())
 }
 `, templatePath, `template Message(value string) {Goodbye}`)
@@ -1724,6 +1724,7 @@ func TestCompileFilesScopesTemplatesAcrossPackages(t *testing.T) {
 	inputDir := t.TempDir()
 	outputDir := t.TempDir()
 	pagesPath := filepath.Join(inputDir, "pages.gpp")
+	extraTemplatePath := filepath.Join(inputDir, "footer.gpp")
 	mainPath := filepath.Join(inputDir, "main.gpp")
 
 	pagesSource := `package demo.pages
@@ -1741,6 +1742,18 @@ func Render() string {
     var output bytes.Buffer
     if err := tpl.Execute(&output, "Card", "package"); err != nil { panic(err) }
     return output.String()
+}
+
+func RenderTyped() string {
+    var output bytes.Buffer
+    if err := TypedTemplates.Footer(&output, "typed package"); err != nil { panic(err) }
+    return output.String()
+}
+`
+	extraTemplateSource := `package demo.pages
+
+template Footer(value string) {
+    <i>footer:{{.}}</i>
 }
 `
 	mainSource := `package main
@@ -1760,16 +1773,29 @@ func main() {
     var output bytes.Buffer
     if err := tpl.Execute(&output, "Card", "package"); err != nil { panic(err) }
     fmt.Println(output.String())
+    output.Reset()
+    if err := TypedTemplates.Card(&output, "typed main"); err != nil { panic(err) }
+    fmt.Println(output.String())
+    output.Reset()
+    if err := pages.TypedTemplates.Card(&output, "typed imported package"); err != nil { panic(err) }
+    fmt.Println(output.String())
+    output.Reset()
+    if err := pages.TypedTemplates.Footer(&output, "typed imported second file"); err != nil { panic(err) }
+    fmt.Println(output.String())
     fmt.Println(pages.Render())
+    fmt.Println(pages.RenderTyped())
 }
 `
+	if err := os.WriteFile(extraTemplatePath, []byte(extraTemplateSource), 0644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(pagesPath, []byte(pagesSource), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(mainPath, []byte(mainSource), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := CompileFilesWithOptions([]string{pagesPath, mainPath}, outputDir, CompileOptions{ModulePath: "generated"}); err != nil {
+	if err := CompileFilesWithOptions([]string{pagesPath, extraTemplatePath, mainPath}, outputDir, CompileOptions{ModulePath: "generated"}); err != nil {
 		t.Fatal(err)
 	}
 	command := exec.Command("go", "run", ".")
@@ -1780,7 +1806,11 @@ func main() {
 		t.Fatalf("generated cross-package template program did not run: %v\n%s", err, output)
 	}
 	got := string(output)
-	for _, want := range []string{"<b>main:package</b>", "<i>page:package</i>"} {
+	for _, want := range []string{
+		"<b>main:package</b>", "<b>main:typed main</b>",
+		"<i>page:typed imported package</i>", "<i>footer:typed imported second file</i>",
+		"<i>page:package</i>", "<i>footer:typed package</i>",
+	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("cross-package template output missing %q:\n%s", want, got)
 		}

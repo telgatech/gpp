@@ -55,9 +55,9 @@
   justify-content: center;
   gap: 8px;
   padding: 0 20px;
-  border-bottom: 1px solid var(--vp-button-brand-border);
-  background: var(--vp-button-brand-bg);
-  color: #fff;
+  border-bottom: 1px solid #c6d8f5;
+  background: #e5efff;
+  color: #333;
   font-size: 0.84rem;
   line-height: 1.35;
   text-align: center;

@@ -918,7 +918,7 @@ Example:
 template BlogPost(post Post)
 
 Typed call:
-    tpl.BlogPost(w io.Writer, post Post) error
+    TypedTemplates.BlogPost(w io.Writer, post Post) error
 ```
 
 This is especially useful for discoverability.
@@ -2084,7 +2084,7 @@ Annotations:
     @tpl.Path("/blog/{id}")
 
 Typed call:
-    tpl.BlogPost(w io.Writer, post Post) error
+    TypedTemplates.BlogPost(w io.Writer, post Post) error
 ```
 
 ---

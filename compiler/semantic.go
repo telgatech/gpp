@@ -324,6 +324,14 @@ func ResolveProgramWithModulePath(program *Program, modulePath string) (*Semanti
 	sort.Strings(packageNames)
 	for _, packageName := range packageNames {
 		pkg := model.Packages[packageName]
+		if len(pkg.Templates) > 0 &&
+			(pkg.Classes["TypedTemplates"] != nil || pkg.Enums["TypedTemplates"] != nil ||
+				pkg.Types["TypedTemplates"] || pkg.Values["TypedTemplates"] ||
+				pkg.Functions["TypedTemplates"] || pkg.Imports["TypedTemplates"] != "") {
+			template := pkg.TemplateOrder[0]
+			diagnostics = append(diagnostics, templateDiagnosticf(template,
+				"generated TypedTemplates namespace conflicts with a declaration in package %s", pkg.Name))
+		}
 		templateNames := make([]string, 0, len(pkg.Templates))
 		for name := range pkg.Templates {
 			templateNames = append(templateNames, name)

@@ -38,7 +38,7 @@ The three execution modes are:
 
 ```text id="fd8tl3"
 typed compile-time execution
-    tpl.BlogPost(w, post)
+    TypedTemplates.BlogPost(w, post)
 
 dynamic registered execution
     tpl.Execute(w, "BlogPost", post)
@@ -747,7 +747,7 @@ Unified dynamic execution does not replace typed generated methods.
 When a template is known statically:
 
 ```gpp id="wsakeo"
-tpl.BlogPost(w, post)
+TypedTemplates.BlogPost(w, post)
 ```
 
 remains preferred over:
@@ -761,7 +761,7 @@ because the typed form provides stronger compile-time checking and better toolin
 The distinction remains:
 
 ```text id="xjgl8z"
-tpl.BlogPost(...)
+TypedTemplates.BlogPost(...)
     compile-time dispatch
 
 tpl.Execute(...)
@@ -1135,7 +1135,7 @@ compile-time declaration
     template BlogPost(post Post) { ... }
 
 typed execution
-    tpl.BlogPost(w, post)
+    TypedTemplates.BlogPost(w, post)
 
 dynamic registered execution
     tpl.Execute(w, "BlogPost", post)

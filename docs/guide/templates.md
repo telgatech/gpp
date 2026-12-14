@@ -8,14 +8,14 @@ uses them. They compile into typed execution functions and use Go's
 
 `template` is a recognized GPP keyword for a package-level declaration. The
 function-like signature states which values the page expects, and a generated
-renderer makes that template available through `tpl`:
+renderer makes that template available through `TypedTemplates`:
 
 ```go
 template Welcome(name string) {
     <h1>Hello, {{.}}</h1>
 }
 
-tpl.Welcome(&output, "Ada")
+TypedTemplates.Welcome(&output, "Ada")
 ```
 
 This makes the boundary between application data and presentation visible in
@@ -30,6 +30,9 @@ The checker follows known GPP classes and imported Go types. Values typed as
 functions, remain runtime checks because their concrete types are not known at
 compile time. Template parsing and rendering still use `html/template`.
 
+Templates in another package are available through that package's namespace,
+such as `blog.TypedTemplates.Welcome(...)`.
+
 ## Compare string assembly with templates
 
 Templates separate presentation from concatenation and escape dynamic HTML
@@ -41,7 +44,7 @@ template Page(title string) {
     <h1>{{.}}</h1>
 }
 
-tpl.Page(&output, title)
+TypedTemplates.Page(&output, title)
 ```
 
 ```go [Go]
@@ -64,7 +67,7 @@ template Welcome(name string): Layout {
     <h1>Hello, {{.}}</h1>
 }
 
-tpl.Welcome(&output, "Ada")
+TypedTemplates.Welcome(&output, "Ada")
 ```
 
 Use typed calls when the template is known at compile time. Dynamic execution

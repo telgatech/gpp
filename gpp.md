@@ -308,7 +308,7 @@ as `learngpp.gpp` and run it with `gpp run learngpp.gpp`.
     // template Welcome(name string) {
     //     <h1>Hello, {{.}}</h1>
     // }
-    // tpl.Welcome(&output, "Ada")
+    // TypedTemplates.Welcome(&output, "Ada")
     //
     // Embed files and directories using Go's filesystem interfaces:
     // embed ( Assets "public/" )

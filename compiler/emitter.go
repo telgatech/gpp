@@ -150,6 +150,7 @@ type constructorContext struct {
 	GlobalValueTypes           map[string]string
 	Embeds                     []compiledEmbed
 	Templates                  map[string]*TemplateDecl
+	TemplateNamespaceOwner     bool
 	IntrospectionRuntimeImport string
 	Exceptions                 *exceptionContext
 	Ternary                    *ternaryContext
@@ -801,6 +802,10 @@ func emitTemplateDeclarations(file *File, context constructorContext, body strin
 	)
 
 	var definitions strings.Builder
+	if context.TemplateNamespaceOwner {
+		definitions.WriteString("type __gppTypedTemplateNamespace struct{}\n")
+		definitions.WriteString("var TypedTemplates __gppTypedTemplateNamespace\n\n")
+	}
 
 	for _, template := range templates {
 		parameters, err := templateParameterInfos(template)
@@ -901,6 +906,12 @@ func emitTemplateDeclarations(file *File, context constructorContext, body strin
 		}
 		definitions.WriteString("); err != nil { return \"\", err }\n")
 		fmt.Fprintf(&definitions, "\treturn %s.HTML(buffer.String()), nil\n}\n\n", htmlAlias)
+		fmt.Fprintf(&definitions, "func (__gppTypedTemplateNamespace) %s(w %s.Writer%s) error {\n", template.Name, ioAlias, parameterText)
+		fmt.Fprintf(&definitions, "\treturn __gpp_tpl_%s(w", template.Name)
+		for _, parameter := range parameters {
+			fmt.Fprintf(&definitions, ", %s", parameter.Name)
+		}
+		definitions.WriteString(")\n}\n\n")
 		if managedDevelopment {
 			fmt.Fprintf(&definitions, "func init() {\n\tparsed, err := %s.New(%q).Funcs(__gpp_tpl_static_funcs_%s()).Parse(%s)\n\tif err != nil { panic(err) }\n\t__gpp_tpl_%s_template = parsed\n\tif err := %s.RegisterManagedIn(%q, %q, %q, %q, __gpp_tpl_render_%s); err != nil { panic(err) }\n}\n\n", htmlAlias, template.Name, template.Name, strconv.Quote(template.Body), template.Name, tplAlias, packageScope, template.Name, templatePath(template), file.SourcePath, template.Name)
 		} else {
@@ -1039,8 +1050,8 @@ func templatePath(template *TemplateDecl) string {
 	return ""
 }
 
-func transformStaticTemplateCalls(src string, context constructorContext) (string, error) {
-	if transformed, handled, err := transformStaticTemplateCallsAST(src, context); handled {
+func transformScopedTemplateCalls(src string, context constructorContext) (string, error) {
+	if transformed, handled, err := transformScopedTemplateCallsAST(src, context); handled {
 		return transformed, err
 	}
 	return src, nil
@@ -2035,7 +2046,7 @@ func transformGoDeclSource(source string, context constructorContext, interpolat
 	if err != nil {
 		return "", err
 	}
-	code, err = transformStaticTemplateCalls(code, context)
+	code, err = transformScopedTemplateCalls(code, context)
 	if err != nil {
 		return "", err
 	}
@@ -2164,7 +2175,7 @@ func transformTopLevelDeclSourceFallback(function *FunctionDecl, context constru
 	if err != nil {
 		return "", err
 	}
-	code, err = transformStaticTemplateCalls(code, context)
+	code, err = transformScopedTemplateCalls(code, context)
 	if err != nil {
 		return "", err
 	}

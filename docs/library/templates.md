@@ -20,7 +20,7 @@ template Page(post Post) {
 }
 
 var output bytes.Buffer
-tpl.Page(&output, Post(Title: "Hello"))
+TypedTemplates.Page(&output, Post(Title: "Hello"))
 ```
 
 ```go [Go]
@@ -30,7 +30,7 @@ err := tmpl.Execute(&output, post)
 
 :::
 
-## The `tpl` namespace and generated functions
+## The `TypedTemplates` namespace
 
 `template` is a recognized GPP declaration keyword, not a function call or a
 string passed to a registration API. This lets a template be written in the
@@ -42,7 +42,7 @@ template Page(post Post) {
 	<h1>{{.Title}}</h1>
 }
 
-tpl.Page(&output, post)
+TypedTemplates.Page(&output, post)
 ```
 
 The body accepts HTML or XML markup directly; you do not wrap it in quotes or
@@ -54,13 +54,16 @@ Here `Page` declares a renderer that expects a `Post`; the template body uses
 that value as `.`. The declaration can live in a `.gpp` file or in a dedicated
 `.gpp.tpl` file.
 
-`tpl` is GPP's special template namespace. You do not construct a `tpl`
-value or register each source template by hand: every template known at
-compile time is exposed as a statically typed function under its name. For
-example, `template Page(post Post)` provides `tpl.Page(...)`. GPP resolves
-that name to a generated renderer whose Go signature includes the declared
-parameters, so a direct call is checked for the template name, argument count,
-and argument types during compilation.
+`TypedTemplates` is GPP's generated namespace for compile-time templates. You
+do not construct it or register each source template by hand: every template
+known at compile time is exposed as a statically typed method under its name.
+For example, `template Page(post Post)` provides
+`TypedTemplates.Page(...)`. In another package, call it through the importing
+package, such as `blog.TypedTemplates.Page(...)`. GPP checks the template name,
+argument count, and argument types during compilation.
+
+Import `gpp/tpl` separately for runtime operations such as `tpl.Execute`,
+`tpl.Funcs`, and `tpl.Path` annotations.
 
 Every generated template function takes an `io.Writer` as its first argument,
 followed by the values declared in the template signature. The source-level
@@ -77,12 +80,12 @@ propagates it automatically when the call does not capture it:
 
 ```go
 var output bytes.Buffer
-tpl.Page(&output, Post(Title: "Hello"))
+TypedTemplates.Page(&output, Post(Title: "Hello"))
 ```
 
 Use `tpl.Execute(writer, name, args...)` when the template name is only known
 at runtime. Runtime-loaded templates do not receive statically generated
-`tpl.Name` members.
+`TypedTemplates.Name` members.
 
 ::: warning Template bodies are not statically type-checked
 
@@ -108,7 +111,7 @@ template Listing(title string): Layout {
 }
 
 tpl.Funcs.Add("upper", strings.ToUpper)
-tpl.Listing(&output, "Bicycles")
+TypedTemplates.Listing(&output, "Bicycles")
 ```
 
 ## Bind a template to a URL path
@@ -151,7 +154,7 @@ The helper defaults to status 200. Set `status` directly when needed, as in
 `ctx.HTML(404, data, "NotFound")`. The corresponding
 non-HTTP API is `tpl.Execute(writer, key, args...)`, where `key` can be a
 template name, a URL path matched by `tpl.Path`, or inline template source.
-Static calls such as `tpl.PostPage(writer, post)` remain available when the
+Typed calls such as `TypedTemplates.PostPage(writer, post)` remain available when the
 template is known at compile time. For path matching rules and parameter
 access, see the [template specification](/reference/specifications/tpl).
 

@@ -498,6 +498,18 @@ func emitPackageFiles(files []*File, outputDir string, options CompileOptions, m
 	for _, packageFile := range files {
 		mergeNativeFunctionReturnTypes(nativeFunctionReturns, ambiguousNativeFunctionReturns, nativeFunctionReturnTypes(packageFile))
 	}
+	var templateNamespaceOwner *File
+	for _, packageFile := range files {
+		for _, declaration := range packageFile.Decls {
+			if _, ok := declaration.(*TemplateDecl); ok {
+				templateNamespaceOwner = packageFile
+				break
+			}
+		}
+		if templateNamespaceOwner != nil {
+			break
+		}
+	}
 	for _, file := range files {
 		context, err := constructorContextForFile(file, model, options.ModulePath)
 		if err != nil {
@@ -527,6 +539,7 @@ func emitPackageFiles(files []*File, outputDir string, options CompileOptions, m
 			}
 		}
 		context.Templates = model.Packages[packageName].Templates
+		context.TemplateNamespaceOwner = file == templateNamespaceOwner
 		if usesIntrospection && options.ModulePath != "" {
 			context.IntrospectionRuntimeImport = options.ModulePath + "/gpp/runtime"
 		}
@@ -581,7 +594,7 @@ func generatedPackageFingerprints(program *Program, model *SemanticModel, option
 	localFingerprints := make(map[string]string, len(filesByPackage))
 	for packageName, files := range filesByPackage {
 		h := sha256.New()
-		writePackageHashPart(h, "package-fingerprint-version=12")
+		writePackageHashPart(h, "package-fingerprint-version=13")
 		writePackageHashPart(h, "compiler-identity="+options.CompilerIdentity)
 		writePackageHashPart(h, "package="+packageName)
 		for _, file := range files {

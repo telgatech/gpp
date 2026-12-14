@@ -4,7 +4,7 @@ description: Go, reimagined.
 
 hero:
   text: Go, reimagined.
-  tagline: "An expressive programming language built for developer productivity, \nwith full access to Go's standard library and package ecosystem."
+  tagline: "GPP extends Go with classes, generics, exceptions, and more. <br>Build, run, and test existing Go projects unchanged."
   actions:
     - theme: brand
       text: Take a quick tour
@@ -106,7 +106,7 @@ type="button"
 
 <details>
 <summary>Can GPP be a drop-in replacement for an existing Go project?</summary>
-<p>Yes, you can use <code>gpp build</code>, <code>gpp run</code>, and <code>gpp test</code> with Go-only targets and standard Go flags; GPP passes them through to the Go toolchain without requiring source changes. Add <code>.gpp</code> files whenever you want to use GPP features. See the <a href="/guide/project-cli">project CLI guide</a>.</p>
+<p>Yes, you can use <code>gpp build</code>, <code>gpp run</code>, and <code>gpp test</code> with Go-only targets and standard Go flags; GPP passes them through to the Go toolchain without requiring source changes. The <a href="/examples/interop-go-project">Go-only reference project</a> checks this on an unchanged multi-package Go project. Add <code>.gpp</code> files whenever you want to use GPP features. See the <a href="/guide/project-cli">project CLI guide</a>.</p>
 </details>
 
 <details>
@@ -137,7 +137,7 @@ type="button"
 
 <details>
 <summary>Can I contribute?</summary>
-<p>For now, the best way to get involved is to share questions, ideas, and bug reports through <a href="https://github.com/telgatech/gpp/issues">GitHub Issues</a> or <a href="https://github.com/telgatech/gpp/discussions">GitHub Discussions</a>. For a larger feature idea, start a Discussion so we can explore the design together. I may open pull requests to outside contributors as the project matures.</p>
+<p>Pull requests are welcome. Please read the <a href="/contribution">contribution guidelines</a> before opening one. For larger feature ideas, start a Discussion first so we can explore the design together. You can also share questions, ideas, and bug reports through <a href="https://github.com/telgatech/gpp/issues">GitHub Issues</a> or <a href="https://github.com/telgatech/gpp/discussions">GitHub Discussions</a>.</p>
 </details>
 
 <details>

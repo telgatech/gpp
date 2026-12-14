@@ -5,21 +5,22 @@ import (
 	"testing"
 )
 
-func TestTransformStaticTemplateCallsUsesBodyAST(t *testing.T) {
+func TestTransformScopedTemplateCallsLeavesTypedNamespaceAlone(t *testing.T) {
 	context := constructorContext{
 		Templates:        map[string]*TemplateDecl{"Page": {Name: "Page"}},
 		AvailableImports: map[string]string{"tpl": "gpp/tpl"},
 	}
-	transformed, handled, err := transformStaticTemplateCallsAST("return tpl.Page(value)", context)
+	source := "return TypedTemplates.Page(value)"
+	transformed, handled, err := transformScopedTemplateCallsAST(source, context)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !handled || transformed != "return __gpp_tpl_Page(value)" {
-		t.Fatalf("unexpected template lowering: handled=%v source=%q", handled, transformed)
+	if !handled || transformed != source {
+		t.Fatalf("typed template namespace should remain unchanged: handled=%v source=%q", handled, transformed)
 	}
 }
 
-func TestTransformStaticTemplateCallsScopesDynamicExecute(t *testing.T) {
+func TestTransformScopedTemplateCallsScopesDynamicExecute(t *testing.T) {
 	context := constructorContext{
 		ModulePath:       "generated",
 		Package:          "main",
@@ -29,7 +30,7 @@ func TestTransformStaticTemplateCallsScopesDynamicExecute(t *testing.T) {
 	source := `func main() {
     tpl.Execute(&output, "<b>{{Card .}}</b>", "body")
 }`
-	transformed, handled, err := transformStaticTemplateCallsAST(source, context)
+	transformed, handled, err := transformScopedTemplateCallsAST(source, context)
 	if err != nil {
 		t.Fatal(err)
 	}

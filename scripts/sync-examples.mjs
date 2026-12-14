@@ -211,21 +211,39 @@ entries.push(await writeExamplePage({
   notes: ['Pass `-module` if the example imports a generated package under a different module path.'],
 }))
 
-for (const project of ['go_from_gpp', 'go_imports_gpp']) {
+async function listProjectFiles(directory, relative = '') {
+  const entries = await readdir(path.join(sourceDir, directory, relative), { withFileTypes: true })
+  const files = []
+  for (const entry of entries) {
+    if (entry.name.startsWith('.') || entry.name === 'README.md') continue
+    const child = path.join(relative, entry.name)
+    if (entry.isDirectory()) files.push(...await listProjectFiles(directory, child))
+    else files.push(`${directory}/${child}`)
+  }
+  return files.sort((left, right) => left.localeCompare(right))
+}
+
+for (const project of ['go_project', 'go_from_gpp', 'go_imports_gpp']) {
   const directory = `interop/${project}`
-  const files = (await readdir(path.join(sourceDir, directory)))
-    .filter((name) => !name.startsWith('.'))
-    .sort((left, right) => left.localeCompare(right))
-    .map((name) => `${directory}/${name}`)
+  const files = project === 'go_project'
+    ? await listProjectFiles(directory)
+    : (await readdir(path.join(sourceDir, directory)))
+      .filter((name) => !name.startsWith('.'))
+      .sort((left, right) => left.localeCompare(right))
+      .map((name) => `${directory}/${name}`)
   const command = project === 'go_from_gpp'
     ? `# Runs main.gpp with native.go compiled alongside it.\ngpp run examples/interop/${project}`
-    : `# Compiles greeting.gpp, then runs the Go main.go entry point.\ngpp run examples/interop/${project}`
+    : project === 'go_imports_gpp'
+      ? `# Compiles greeting.gpp, then runs the Go main.go entry point.\ngpp run examples/interop/${project}`
+      : 'cd examples/interop/go_project\ngo test ./...\ngpp test ./...\ngo build -o /tmp/go-project ./cmd/shop\ngpp build -o /tmp/gpp-go-project ./cmd/shop\ngo run ./cmd/shop\ngpp run ./cmd/shop'
   const summary = project === 'go_from_gpp'
     ? 'Call native Go functions from GPP and catch a Go error as a GPP exception.'
-    : 'Import a GPP package from Go, use its Greeting class, and handle returned errors in Go.'
+    : project === 'go_imports_gpp'
+      ? 'Import a GPP package from Go, use its Greeting class, and handle returned errors in Go.'
+      : 'A Go-only reference project for checking that gpp build handles an existing multi-package Go project unchanged, with matching build, run, and test commands through Go and GPP.'
   entries.push(await writeExamplePage({
     name: directory,
-    title: project === 'go_from_gpp' ? 'GPP calling Go' : 'Go importing GPP',
+    title: project === 'go_project' ? 'Build a Go-only project with GPP' : project === 'go_from_gpp' ? 'GPP calling Go' : 'Go importing GPP',
     summary,
     command,
     files,
@@ -275,7 +293,7 @@ const sections = [
   {
     title: 'Tooling',
     slugs: [
-      'imports-gpp', 'foo-gpp', 'packages', 'interop-go-from-gpp', 'interop-go-imports-gpp', 'go-interop',
+      'imports-gpp', 'foo-gpp', 'packages', 'interop-go-project', 'interop-go-from-gpp', 'interop-go-imports-gpp', 'go-interop',
     ],
   },
 ]

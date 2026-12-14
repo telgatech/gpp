@@ -102,8 +102,8 @@ tpl.Execute(w, "/blog/42", post)
 Compile-time-known templates continue to expose typed generated members:
 
 ```gpp id="tnru19"
-tpl.BlogPost(w, post)
-tpl.Blog(w, posts)
+TypedTemplates.BlogPost(w, post)
+TypedTemplates.Blog(w, posts)
 ```
 
 These are preferable when the template is known statically.
@@ -111,7 +111,7 @@ These are preferable when the template is known statically.
 Therefore the two execution forms are:
 
 ```gpp id="h738ff"
-tpl.BlogPost(w, post)
+TypedTemplates.BlogPost(w, post)
 ```
 
 for statically known typed execution, and:
@@ -140,7 +140,7 @@ The canonical terminology becomes:
 template declaration
     defines a template
 
-tpl.BlogPost(...)
+TypedTemplates.BlogPost(...)
     typed execution
 
 tpl.Execute(...)
@@ -685,10 +685,10 @@ param
 
 # 23. Revised Examples
 
-Static execution:
+Typed execution:
 
 ```gpp id="320vd6"
-tpl.BlogPost(w, post)
+TypedTemplates.BlogPost(w, post)
 ```
 
 Dynamic name execution:
@@ -807,7 +807,7 @@ It also avoids turning `gpp/tpl` loading operations into hidden background servi
 ```gpp id="arxpx3"
 import "gpp/tpl"
 
-tpl.BlogPost(w, post)
+TypedTemplates.BlogPost(w, post)
 
 tpl.Execute(w, "BlogPost", post)
 

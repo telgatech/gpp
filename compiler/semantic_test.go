@@ -49,6 +49,22 @@ func TestResolveProgramRejectsDuplicateClasses(t *testing.T) {
 	}
 }
 
+func TestResolveProgramRejectsTypedTemplateNamespaceConflict(t *testing.T) {
+	program := parseProgram(t, `package app
+
+var TypedTemplates int
+
+template Page(value string) {
+    <p>{{.}}</p>
+}
+`)
+
+	_, err := ResolveProgram(program)
+	if err == nil || !strings.Contains(err.Error(), "generated TypedTemplates namespace conflicts") {
+		t.Fatalf("expected generated template namespace conflict, got %v", err)
+	}
+}
+
 func TestResolveProgramCollectsDuplicateClassDeclarations(t *testing.T) {
 	program := parseProgram(t,
 		"class First {}\nclass Second {}\n",

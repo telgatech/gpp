@@ -114,7 +114,7 @@ The examples cover:
 - `embed.gpp` — source-level file and directory embedding with rooted `fs.FS`
   and `[]byte` values using standard Go filesystem APIs.
 - `tpl.gpp` — typed template declarations, standard `html/template` actions,
-  static `tpl.Name` execution, dynamic `tpl.Execute`, path metadata, ad-hoc
+  typed `TypedTemplates.Name` rendering, dynamic `tpl.Execute`, path metadata, ad-hoc
   source execution, and registered template functions.
 - `tpl_external.gpp.tpl` — an external template source compiled alongside the
   GPP application template example.
@@ -129,8 +129,9 @@ The examples cover:
   multiline strings, and escaped delimiters for generated template source.
 - `regexp.gpp` — `string.CompileRegex()`, `regexp(pattern)`, and regex switch
   captures through `match.Items` and named capture fields.
-- `interop/` — side-by-side compilation in both directions: GPP calling
-  handwritten Go functions and handwritten Go importing generated GPP code.
+- `interop/` — a Go-only reference project that checks `gpp build` on existing
+  Go source, plus examples showing Go and GPP code calling across package
+  boundaries.
 - `http.gpp` — an advanced example of the bundled `gpp/http` module with an inherited server,
   annotated HTTP and WebSocket handlers, path parameters, status-aware JSON and text responses,
   standard `html/template` views selected by name or `{id}` path pattern,

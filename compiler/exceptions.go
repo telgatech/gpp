@@ -2438,7 +2438,7 @@ func lowerExceptionExprNode(expression ExprNode, context constructorContext) (Ex
 		if selector, ok := value.Callee.(*SelectorExpr); ok && selector.Safe {
 			return lowerSafeAccessExprNode(selector, value, context)
 		}
-		if lowered, handled := lowerStaticTemplateCallNode(value, context); handled {
+		if lowered, handled := lowerScopedTemplateCallNode(value, context); handled {
 			return lowered, nil
 		}
 		if lowered, handled, err := lowerExceptionExtensionCallNode(value, context); handled {

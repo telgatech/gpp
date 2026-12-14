@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-13
+
+- Exposed compile-time template renderers through each package's `TypedTemplates` namespace, enabling calls such as `blog.TypedTemplates.Post(w, post)` across packages while keeping dynamic template operations in `gpp/tpl`.
+
 ## 2026-12-09
 
 - Added GPP-style `struct(...)` type arguments for generic container declarations and clearer type mismatch diagnostics that show record shapes instead of generated Go names.

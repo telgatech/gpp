@@ -1229,7 +1229,7 @@ type User
 and allow navigation from typed calls such as:
 
 ```gpp
-tpl.UserPage(w, user)
+TypedTemplates.UserPage(w, user)
 ```
 
 ---

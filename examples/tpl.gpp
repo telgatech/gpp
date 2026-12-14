@@ -51,7 +51,7 @@ func main() {
 	)
 
 	var output bytes.Buffer
-	tpl.PostCard(&output, post)
+	TypedTemplates.PostCard(&output, post)
 	fmt.Print(output.String())
 
 	output.Reset()
@@ -60,7 +60,7 @@ func main() {
 
 	tpl.Funcs.Add("upper", strings.ToUpper)
 	output.Reset()
-	tpl.Page(&output, post)
+	TypedTemplates.Page(&output, post)
 	fmt.Print(output.String())
 
 	output.Reset()

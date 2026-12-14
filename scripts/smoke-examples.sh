@@ -119,4 +119,33 @@ run_example packages examples/packages/people.gpp examples/packages/main.gpp
 run_example interop-go-from-gpp examples/interop/go_from_gpp
 run_example interop-go-imports-gpp examples/interop/go_imports_gpp
 
+echo "Checking Go-only project with Go and GPP commands..."
+(
+    cd examples/interop/go_project
+    go test ./... >"$temp_root/go-project-go-test.log" 2>&1 || {
+        cat "$temp_root/go-project-go-test.log"
+        echo "Go-only project failed go test" >&2
+        exit 1
+    }
+    "$gpp" test ./... >"$temp_root/go-project-gpp-test.log" 2>&1 || {
+        cat "$temp_root/go-project-gpp-test.log"
+        echo "Go-only project failed gpp test" >&2
+        exit 1
+    }
+    go build -o "$temp_root/go-project-go" ./cmd/shop >"$temp_root/go-project-go-build.log" 2>&1 || {
+        cat "$temp_root/go-project-go-build.log"
+        echo "Go-only project failed go build" >&2
+        exit 1
+    }
+    "$gpp" build -o "$temp_root/go-project-gpp" ./cmd/shop >"$temp_root/go-project-gpp-build.log" 2>&1 || {
+        cat "$temp_root/go-project-gpp-build.log"
+        echo "Go-only project failed gpp build" >&2
+        exit 1
+    }
+    "$temp_root/go-project-go" >"$temp_root/go-project-go-run.log"
+    "$gpp" run ./cmd/shop >"$temp_root/go-project-gpp-run.log"
+)
+diff -u "$temp_root/go-project-go-run.log" "$temp_root/go-project-gpp-run.log"
+grep -Fqx '3 featured items; total $24.00' "$temp_root/go-project-gpp-run.log"
+
 echo "All GPP examples passed."

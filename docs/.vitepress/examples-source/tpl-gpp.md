@@ -1,6 +1,6 @@
 # Typed templates
 
-typed template declarations, standard `html/template` actions, static `tpl.Name` execution, dynamic `tpl.Execute`, path metadata, ad-hoc source execution, and registered template functions. The page also includes its companion resource files: `tpl_external.gpp.tpl`.
+typed template declarations, standard `html/template` actions, typed `TypedTemplates.Name` rendering, dynamic `tpl.Execute`, path metadata, ad-hoc source execution, and registered template functions. The page also includes its companion resource files: `tpl_external.gpp.tpl`.
 
 Run it from the repository root:
 
@@ -64,7 +64,7 @@ func main() {
 	)
 
 	var output bytes.Buffer
-	tpl.PostCard(&output, post)
+	TypedTemplates.PostCard(&output, post)
 	fmt.Print(output.String())
 
 	output.Reset()
@@ -73,7 +73,7 @@ func main() {
 
 	tpl.Funcs.Add("upper", strings.ToUpper)
 	output.Reset()
-	tpl.Page(&output, post)
+	TypedTemplates.Page(&output, post)
 	fmt.Print(output.String())
 
 	output.Reset()

@@ -3,6 +3,13 @@
 GPP and Go source can live in the same module. GPP code can call native Go
 functions, and Go code can import packages generated from GPP.
 
+To verify GPP against an unchanged Go project, see the [Go-only multi-package
+project](/examples/interop-go-project). It contains only Go source and tests
+and exists to check that `gpp build` builds an existing multi-package Go
+project unchanged, validating GPP's viability as a drop-in replacement. The
+example also runs the same build, run, and test targets with both `go` and
+`gpp`.
+
 ## Call Go from GPP
 
 Keep both files in the same Go package. GPP can call the Go functions directly,

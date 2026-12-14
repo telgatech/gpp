@@ -50,7 +50,7 @@ The example pages show complete source files and the command to run each example
 - [CSV parsing](/examples/csv-gpp) — streaming CSV rows into a class with an `init` and `_afterInit`, or directly into an anonymous struct.
 - [Embedded assets](/examples/embed-gpp) — source-level file and directory embedding with rooted `fs.FS` and `[]byte` values using standard Go filesystem APIs. The page also includes its companion resource files: `embed_assets/index.html`, `embed_schema.sql`.
 - [HTML templates](/examples/html-template-gpp) — passes a standard `html/template` set to `http.Context` and matches a `/users/{id}` definition against `/users/123`.
-- [Typed templates](/examples/tpl-gpp) — typed template declarations, standard `html/template` actions, static `tpl.Name` execution, dynamic `tpl.Execute`, path metadata, ad-hoc source execution, and registered template functions. The page also includes its companion resource files: `tpl_external.gpp.tpl`.
+- [Typed templates](/examples/tpl-gpp) — typed template declarations, standard `html/template` actions, typed `TypedTemplates.Name` rendering, dynamic `tpl.Execute`, path metadata, ad-hoc source execution, and registered template functions. The page also includes its companion resource files: `tpl_external.gpp.tpl`.
 - [Typed SQL queries](/examples/sql-gpp) — direct full-SQL access through `gpp/sql`, with typed scalar and struct results, the shared `Executor` interface, and queries through both a database handle and an active transaction.
 - [Strongly typed result sets](/examples/typed-resultsets) — Strongly typed result sets.
 - [Generic containers](/examples/containers-gpp) — typed containers from the bundled `gpp/container` package, storing primitive values, classes, named structs, and anonymous structs.
@@ -78,6 +78,7 @@ The example pages show complete source files and the command to run each example
 - [Go imports](/examples/imports-gpp) — ordinary grouped Go imports and aliases.
 - [Import a dotted GPP package](/examples/foo-gpp) — import and call the companion `foo.bar.gpp` package by its GPP logical name; the compiler supplies the generated Go path internally. The page also includes its companion resource files: `foo.bar.gpp`.
 - [Dotted packages](/examples/packages) — A two-file example of logical dotted packages and a qualified cross-package class constructor.
+- [Build a Go-only project with GPP](/examples/interop-go-project) — A Go-only reference project for checking that gpp build handles an existing multi-package Go project unchanged, with matching build, run, and test commands through Go and GPP.
 - [GPP calling Go](/examples/interop-go-from-gpp) — Call native Go functions from GPP and catch a Go error as a GPP exception.
 - [Go importing GPP](/examples/interop-go-imports-gpp) — Import a GPP package from Go, use its Greeting class, and handle returned errors in Go.
 - [Use Go and GPP together](/examples/go-interop) — Use Go and GPP together.
