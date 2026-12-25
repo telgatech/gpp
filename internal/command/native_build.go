@@ -63,6 +63,11 @@ func shouldDelegateNativeGo(args []string, detectGPPInGoFiles bool) bool {
 	}
 	for index := 0; index < len(args); index++ {
 		arg := args[index]
+		if arg == "-" {
+			// `gpp run -` is GPP source from stdin, not a Go flag or a
+			// request to run the current native Go package.
+			return false
+		}
 		if arg == "--" {
 			targets = append(targets, args[index+1:]...)
 			break

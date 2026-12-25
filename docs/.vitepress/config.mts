@@ -227,6 +227,7 @@ export default defineConfig({
     languageAlias: { gpp: 'go' }
   },
   head: [
+    ['link', { rel: 'icon', type: 'image/png', href: '/favicon.png' }],
     [
       'script',
       {
