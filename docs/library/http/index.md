@@ -600,6 +600,659 @@ class App : http.Server {
 
 The default signal path uses a ten-second context. For tests or application-controlled termination, call `app.Shutdown(ctx)` directly.
 
+<!-- generated-library-api:start -->
+
+## API reference
+
+Generated from the bundled source for `gpp/http`. This section lists exported declarations and their source signatures.
+
+### Classes
+
+#### `Account`
+
+Account is the authenticated identity shared by the HTTP server and account services.
+
+
+```gpp
+class Account
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `ID` | `string` |  |
+| `Email` | `string` |  |
+| `SignupType` | `string` |  |
+| `Verified` | `bool` |  |
+| `Roles` | `[]string` |  |
+
+
+**Methods**
+
+- `func HasRole(role string) bool`
+
+Defined in [context.gpp:35](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/context.gpp#L35).
+
+#### `BindError`
+
+BindError wraps a request binding failure while preserving its cause.
+
+
+```gpp
+class BindError
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `Cause` | `error` |  |
+
+
+**Methods**
+
+- `func Error() string`
+- `func Unwrap() error`
+
+Defined in [context.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/context.gpp#L19).
+
+#### `Blog`
+
+Blog is a mountable Markdown blog route group.
+
+
+```gpp
+class Blog
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `ContentDir` | `string` |  |
+| `Title` | `string` |  |
+| `BaseURL` | `string` |  |
+| `Stylesheet` | `string` |  |
+| `PageSize` | `int` |  |
+
+
+**Methods**
+
+- `func init(contentDir string, title string = "Blog", baseURL string = "", stylesheet string = "", pageSize int = 10)`
+
+Defined in [blog.gpp:24](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/blog.gpp#L24).
+
+#### `Context`
+
+Context provides request data and response helpers to an HTTP handler.
+
+
+```gpp
+class Context
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `Response` | `stdhttp.ResponseWriter` |  |
+| `Request` | `*stdhttp.Request` |  |
+| `BaseURL` | `string` | BaseURL is the optional canonical public origin configured on the hosting Server. |
+| `Values` | `map[string]any` |  |
+| `Data` | `map[string]any` |  |
+| `Status` | `int` |  |
+| `Written` | `bool` |  |
+| `Conn` | `*websocket.Conn` |  |
+| `SSE` | `*SSEStream` |  |
+| `TemplateScope` | `string` |  |
+| `Templates` | `*htmltemplate.Template` |  |
+| `Account` | `*Account` |  |
+| `Session` | `*Session` |  |
+| `CSRFToken` | `string` |  |
+
+
+**Methods**
+
+- `func Set(name string, value any)` — Set stores a value for use by other handlers during the same request.
+- `func Get(name string) any` — Get returns a value previously stored on this request context.
+- `func Flash(kind string, value string) error` — Flash sets a short-lived, one-time cookie for a template to display after a redirect.
+The kind selects the toast style; values are plain text, never secrets.
+- `func Param(name string) string` — Param returns the named wildcard path value for this request.
+- `func Query(name string) string` — Query returns the first URL query value with the given name.
+- `func Bind(target any) error` — Bind decodes the request body according to its Content-Type.
+- `func BindQuery(target any) error`
+- `func BindJSON(target any) error` — BindJSON decodes a JSON request body into target.
+- `func BindForm(target any) error` — BindForm decodes form fields into target.
+- `func Write(status int, body []byte, contentType string) error` — Write sends a response body with the given status and content type.
+- `func Text(value string) error` — Text writes value as a plain-text response with status 200.
+- `func Text(status int, value string) error`
+- `func JSON(value any) error` — JSON encodes value as a JSON response with status 200.
+- `func JSON(status int, value any) error`
+- `func Respond(status int, data any) error` — Respond negotiates HTML or JSON from the request's Accept header. JSON is
+the default when either format is acceptable; unsupported formats get 406.
+- `func Respond() error` — Respond writes the context's data using the negotiated response format.
+The server calls this automatically when a handler returns without writing.
+- `func HTML(status int = 200, data any = nil, key string = "") error` — HTML renders a template as an HTML response. An empty key uses the request path.
+- `func Template(status int = 200, data any = nil, key string = "") error`
+- `func Redirect(url string, status int)` — Redirect sends the client to url using the supplied HTTP status code.
+
+Defined in [context.gpp:59](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/context.gpp#L59).
+
+#### `OAuthIdentity`
+
+
+```gpp
+class OAuthIdentity
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `Provider` | `string` |  |
+| `ID` | `string` |  |
+| `Email` | `string` |  |
+| `Name` | `string` |  |
+| `Picture` | `string` |  |
+| `EmailVerified` | `bool` |  |
+| `Claims` | `map[string]any` |  |
+
+Defined in [oauth.gpp:31](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/oauth.gpp#L31).
+
+#### `OAuthToken`
+
+
+```gpp
+class OAuthToken
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `AccessToken` | `string` |  |
+| `RefreshToken` | `string` |  |
+| `TokenType` | `string` |  |
+| `Expiry` | `time.Time` |  |
+| `Scopes` | `[]string` |  |
+
+Defined in [oauth.gpp:41](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/oauth.gpp#L41).
+
+#### `Server`
+
+Server runs an HTTP application with annotated routes, middleware hooks, and mounted routers.
+
+
+```gpp
+class Server
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `HTTPServer` | `*stdhttp.Server` |  |
+| `Name` | `string` | Name identifies this server in its log messages. |
+| `Logger` | `*log.Logger` | Logger receives request access lines and server failure details. Nil prints only the startup message. |
+| `CombinedLogFormat` | `bool` | CombinedLogFormat writes access lines in Apache/Nginx Combined Log Format; false uses compact key-value lines. |
+| `BaseURL` | `string` | BaseURL optionally sets the canonical public origin used to generate absolute links. |
+| `Template` | `*htmltemplate.Template` | Template is the html/template set used by Context.HTML. Parse named views into it before serving. |
+| `TemplateFiles` | `[]string` | TemplateFiles are parsed on every request so edits appear without restarting the server. Use Template to reuse a pre-parsed set. |
+| `PublicDir` | `string` |  |
+| `DirListing` | `bool` |  |
+| `PublicCacheControl` | `string` |  |
+
+
+**Methods**
+
+- `func Mount(router any, addresses ...string) error` — Mount registers a router class at one or more host and path addresses.
+- `func Listen(port int = 0, certFile string = "", keyFile string = "", ips []string = nil, unix string = "") error` — Listen binds the configured TCP or Unix listeners and runs the server.
+- `func Serve(listener net.Listener) error` — Serve runs the application using an existing listener.
+- `func ServeTLS(listener net.Listener) error` — ServeTLS runs the application on an existing TLS listener.
+- `func Shutdown(ctx context.Context) error` — Shutdown gracefully stops the server and runs its shutdown hooks.
+
+Defined in [server.gpp:1589](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/server.gpp#L1589).
+
+#### `Session`
+
+Session describes the authenticated session without exposing its cookie token.
+
+
+```gpp
+class Session
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `CreatedAt` | `time.Time` |  |
+| `ExpiresAt` | `time.Time` |  |
+| `SetupOnly` | `bool` |  |
+| `Bearer` | `bool` |  |
+
+Defined in [context.gpp:51](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/context.gpp#L51).
+
+#### `SSEStream`
+
+SSEStream writes server-sent events to the current HTTP response.
+
+
+```gpp
+class SSEStream
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `Context` | `*Context` |  |
+| `Started` | `bool` |  |
+
+
+**Methods**
+
+- `func Write(data string, event string = "", id *string = nil, retryMS *int = nil) error` — Write sends one event and flushes it so the client can receive it immediately.
+
+Defined in [sse.gpp:11](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/sse.gpp#L11).
+
+### Types
+
+#### `BlogPage`
+
+BlogPage is the data passed to a custom HTML template for a blog route.
+
+
+```gpp
+type BlogPage struct {
+	Kind         string
+	BasePath     string
+	BaseURL      string
+	SiteTitle    string
+	Stylesheet   string
+	Title        string
+	Description  string
+	CanonicalURL string
+	Query        string
+	Post         *BlogPost
+	Posts        []BlogPostSummary
+	Page         int
+	PageSize     int
+	Total        int
+	PreviousURL  string
+	NextURL      string
+}
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `Kind` | `string` |  |
+| `BasePath` | `string` |  |
+| `BaseURL` | `string` |  |
+| `SiteTitle` | `string` |  |
+| `Stylesheet` | `string` |  |
+| `Title` | `string` |  |
+| `Description` | `string` |  |
+| `CanonicalURL` | `string` |  |
+| `Query` | `string` |  |
+| `Post` | `*BlogPost` |  |
+| `Posts` | `[]BlogPostSummary` |  |
+| `Page` | `int` |  |
+| `PageSize` | `int` |  |
+| `Total` | `int` |  |
+| `PreviousURL` | `string` |  |
+| `NextURL` | `string` |  |
+
+Defined in [blog.gpp:87](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/blog.gpp#L87).
+
+#### `BlogPost`
+
+BlogPost is the public data for a rendered blog article.
+
+
+```gpp
+type BlogPost struct {
+	Title       string
+	Date        string
+	Slug        string
+	Author      string
+	AuthorURL   string
+	Tags        []BlogTag
+	Description string
+	Image       string
+	ImageAlt    string
+	Body        htmltemplate.HTML
+}
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `Title` | `string` |  |
+| `Date` | `string` |  |
+| `Slug` | `string` |  |
+| `Author` | `string` |  |
+| `AuthorURL` | `string` |  |
+| `Tags` | `[]BlogTag` |  |
+| `Description` | `string` |  |
+| `Image` | `string` |  |
+| `ImageAlt` | `string` |  |
+| `Body` | `htmltemplate.HTML` |  |
+
+Defined in [blog.gpp:107](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/blog.gpp#L107).
+
+#### `BlogPostSummary`
+
+BlogPostSummary is a post entry used in blog indexes and archives.
+
+
+```gpp
+type BlogPostSummary struct {
+	Title       string
+	URL         string
+	Date        string
+	Author      string
+	AuthorURL   string
+	Tags        []BlogTag
+	Description string
+	Image       string
+	ImageAlt    string
+}
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `Title` | `string` |  |
+| `URL` | `string` |  |
+| `Date` | `string` |  |
+| `Author` | `string` |  |
+| `AuthorURL` | `string` |  |
+| `Tags` | `[]BlogTag` |  |
+| `Description` | `string` |  |
+| `Image` | `string` |  |
+| `ImageAlt` | `string` |  |
+
+Defined in [blog.gpp:121](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/blog.gpp#L121).
+
+#### `BlogTag`
+
+BlogTag is a tag label and its archive URL.
+
+
+```gpp
+type BlogTag struct {
+	Name string
+	URL  string
+}
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `Name` | `string` |  |
+| `URL` | `string` |  |
+
+Defined in [blog.gpp:134](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/blog.gpp#L134).
+
+### Enums
+
+#### `OAuthProvider`
+
+
+```gpp
+enum OAuthProvider string
+```
+
+**Values**
+
+- `Google = "google"`
+- `Facebook = "facebook"`
+- `GitHub = "github"`
+- `Microsoft = "microsoft"`
+- `Apple = "apple"`
+
+Defined in [oauth.gpp:23](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/oauth.gpp#L23).
+
+### Extensions
+
+#### `*Context.Bind[T any]() (T, error)`
+
+
+```gpp
+extension func *Context.Bind[T any]() (T, error)
+```
+Defined in [context.gpp:374](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/context.gpp#L374).
+
+#### `*websocket.Conn.Read(message *string) error`
+
+Read receives a text message from the WebSocket connection.
+
+
+```gpp
+extension func *websocket.Conn.Read(message *string) error
+```
+Defined in [websocket.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/websocket.gpp#L5).
+
+#### `*websocket.Conn.Write(message string) error`
+
+Write sends a text message to the WebSocket connection.
+
+
+```gpp
+extension func *websocket.Conn.Write(message string) error
+```
+Defined in [websocket.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/websocket.gpp#L5).
+
+### Annotations
+
+#### `Auth`
+
+
+```gpp
+annotation Auth(roles ...string) on class, method
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `Body`
+
+
+```gpp
+annotation Body() on parameter
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `CacheControl`
+
+
+```gpp
+annotation CacheControl(policy string) on class, method
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `DELETE`
+
+
+```gpp
+annotation DELETE(path string) on method
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `Description`
+
+
+```gpp
+annotation Description(text string) on method
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `Files`
+
+
+```gpp
+annotation Files(path string, dir string, DirListing bool = false) on class
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `GET`
+
+
+```gpp
+annotation GET(path string) on method
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `Mountable`
+
+
+```gpp
+annotation Mountable() on class
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `OAuth`
+
+
+```gpp
+annotation OAuth(options ...any) on class
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `OpenAPI`
+
+
+```gpp
+annotation OpenAPI(path string = "/openapi.json") on class
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `PATCH`
+
+
+```gpp
+annotation PATCH(path string) on method
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `Path`
+
+
+```gpp
+annotation Path(name string = "") on parameter
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `POST`
+
+
+```gpp
+annotation POST(path string) on method
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `Prefix`
+
+
+```gpp
+annotation Prefix(path string) on class
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `PUT`
+
+
+```gpp
+annotation PUT(path string) on method
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `Query`
+
+
+```gpp
+annotation Query(name string = "") on parameter
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `RateLimit`
+
+
+```gpp
+annotation RateLimit(requests int, window time.Duration) on class, method
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `RequestBody`
+
+
+```gpp
+annotation RequestBody(contentType string, description string, example any) on method
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `ResponseBody`
+
+
+```gpp
+annotation ResponseBody(status int, description string, contentType string, example any) on method
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `SSE`
+
+
+```gpp
+annotation SSE() on method
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `Summary`
+
+
+```gpp
+annotation Summary(text string) on method
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `Swagger`
+
+
+```gpp
+annotation Swagger(path string = "/swagger") on class
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `Tags`
+
+
+```gpp
+annotation Tags(names ...string) on method
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `Title`
+
+
+```gpp
+annotation Title(text string) on method
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+#### `WebSocket`
+
+
+```gpp
+annotation WebSocket(path string) on method
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+
+<!-- generated-library-api:end -->
 ## Further reading
 
 - [HTTP specification](/reference/specifications/std.http)

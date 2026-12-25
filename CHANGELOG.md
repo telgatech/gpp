@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.0-rc1 (2026-12-25)
+
+- Expanded the standard library package guides with package descriptions, usage examples, and generated type and function references linked to their GPP source declarations.
+- Added `gpp doc gpp/prelude` support and wired the API reference generator into the documentation sync and build workflows.
+
 ## 2026-12-13
 
 - Exposed compile-time template renderers through each package's `TypedTemplates` namespace, enabling calls such as `blog.TypedTemplates.Post(w, post)` across packages while keeping dynamic template operations in `gpp/tpl`.

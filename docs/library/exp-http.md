@@ -318,3 +318,188 @@ The same `http.Auth` middleware then sets `ctx.Account` and `ctx.Session`; roles
 are loaded from the database for each request rather than trusted from token
 claims. Applications should send these endpoints and bearer requests over
 HTTPS and store refresh tokens with the same care as passwords.
+
+<!-- generated-library-api:start -->
+
+## API reference
+
+Generated from the bundled source for `gpp/exp/http`. This section lists exported declarations and their source signatures.
+
+### Classes
+
+#### `Accounts`
+
+Accounts provides mountable sign-up, sign-in, verification, and recovery routes.
+
+
+```gpp
+class Accounts
+```
+
+**Methods**
+
+- `func init(db *sql.DB, accountsTable string = "accounts", sessionsTable string = "account_sessions", tokensTable string = "account_tokens", rolesTable string = "account_roles", twoFactorTable string = "account_two_factor", otpChallengesTable string = "account_otp_challenges", recoveryCodesTable string = "account_recovery_codes", signupTypes []string = []string{"person"}, signInRedirect string = "", signUpRedirect string = "", sessionCookie *CookieOptions = nil, jwtKey string = "", jwtRefreshTable string = "account_jwt_refresh_tokens", emailOTP bool = false, allowEmailChange bool = false, totp bool = false, requireTwoFactor bool = false, otpKey string = "", emailChangesTable string = "account_email_changes", rateLimitsTable string = "account_rate_limits")`
+- `func SignInPage(ctx *gpphttp.Context) error`
+- `func SignIn(ctx *gpphttp.Context) error`
+- `func SignInOTPPage(ctx *gpphttp.Context) error`
+- `func VerifySignInOTP(ctx *gpphttp.Context) error`
+- `func ResendSignInOTP(ctx *gpphttp.Context) error`
+- `func JWTSignIn(ctx *gpphttp.Context) error` — JWTSignIn returns an access token, or a short-lived OTP challenge when the account has 2FA enabled.
+- `func JWTVerify(ctx *gpphttp.Context) error` — JWTVerify completes a second-factor challenge returned by POST /jwt.
+- `func JWTRefresh(ctx *gpphttp.Context) error` — JWTRefresh rotates a single-use refresh token and revokes its family if a used token is replayed.
+- `func JWTRevoke(ctx *gpphttp.Context) error` — JWTRevoke revokes the refresh-token family. Access JWTs stop working on the next request.
+- `func TwoFactorPage(ctx *gpphttp.Context) error`
+- `func RecoveryCodesPage(ctx *gpphttp.Context) error`
+- `func RegenerateRecoveryCodes(ctx *gpphttp.Context) error`
+- `func TOTPSettingsPage(ctx *gpphttp.Context) error`
+- `func TwoFactorStatus(ctx *gpphttp.Context) error`
+- `func DisableTOTPPage(ctx *gpphttp.Context) error`
+- `func EnableEmailOTP(ctx *gpphttp.Context) error`
+- `func DisableEmailOTPRequest(ctx *gpphttp.Context) error`
+- `func DisableEmailOTP(ctx *gpphttp.Context) error`
+- `func BeginTOTPEnrollment(ctx *gpphttp.Context) error`
+- `func ConfirmTOTPEnrollment(ctx *gpphttp.Context) error`
+- `func DisableTOTP(ctx *gpphttp.Context) error`
+- `func SignUpPage(ctx *gpphttp.Context) error`
+- `func SignUp(ctx *gpphttp.Context) error`
+- `func VerifyPage(ctx *gpphttp.Context) error`
+- `func Verify(ctx *gpphttp.Context) error`
+- `func SignOut(ctx *gpphttp.Context) error`
+- `func DeleteAccountPage(ctx *gpphttp.Context) error`
+- `func ProfileRedirect(ctx *gpphttp.Context) error`
+- `func Profile(ctx *gpphttp.Context) error`
+- `func ChangePasswordPage(ctx *gpphttp.Context) error`
+- `func ChangeEmailPage(ctx *gpphttp.Context) error`
+- `func RequestEmailChange(ctx *gpphttp.Context) error`
+- `func ConfirmEmailChangePage(ctx *gpphttp.Context) error`
+- `func ConfirmEmailChange(ctx *gpphttp.Context) error`
+- `func ChangePassword(ctx *gpphttp.Context) error`
+- `func Sessions(ctx *gpphttp.Context) error` — Sessions lists the caller's active browser and JWT sessions. IDs are
+opaque revocation handles, never credentials.
+- `func RevokeSession(ctx *gpphttp.Context) error` — RevokeSession revokes an ID returned by GET /sessions. Cookie requests
+require CSRF validation; bearer requests are authenticated by their JWT.
+- `func RevokeAllSessions(ctx *gpphttp.Context) error` — RevokeAllSessions signs the account out of every browser and JWT session.
+- `func RecoverTwoFactor(ctx *gpphttp.Context, accountID string, authorize func(ctx *gpphttp.Context, account *gpphttp.Account) error) error` — RecoverTwoFactor is intended for an application-owned, strongly
+verified recovery route. It requires an explicit identity check.
+- `func DeleteAccount(ctx *gpphttp.Context) error`
+- `func ForgotPage(ctx *gpphttp.Context) error`
+- `func Forgot(ctx *gpphttp.Context) error`
+- `func ResetPage(ctx *gpphttp.Context) error`
+- `func Reset(ctx *gpphttp.Context) error`
+- `func GrantRole(accountID string, role string) error`
+- `func RevokeRole(accountID string, role string) error`
+
+Defined in [accounts.gpp:676](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/exp/http/accounts.gpp#L676).
+
+#### `Client`
+
+Client wraps Go's HTTP client with cookie persistence and typed helpers.
+
+
+```gpp
+class Client
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `BaseURL` | `string` |  |
+| `Timeout` | `time.Duration` |  |
+
+
+**Methods**
+
+- `func init(baseURL string = "", timeout time.Duration = 0) error`
+- `func SetBaseURL(baseURL string) error` — SetBaseURL changes the base used to resolve relative request URLs.
+- `func SetTransport(transport stdhttp.RoundTripper)` — SetTransport configures the underlying transport. Set it before sending requests.
+- `func SetTimeout(timeout time.Duration)` — SetTimeout sets the total request timeout. Zero means no timeout.
+- `func SetCookieJar(jar stdhttp.CookieJar)` — SetCookieJar replaces the cookie jar. Passing nil disables cookie storage.
+- `func Do(request *stdhttp.Request) (*stdhttp.Response, error)` — Do sends request. The caller must close a successful response body.
+- `func Get(target string, ctx context.Context = nil) (*stdhttp.Response, error)` — Get sends a GET request. The caller must close a successful response body.
+- `func Post(target string, contentType string, body io.Reader, ctx context.Context = nil) (*stdhttp.Response, error)` — Post sends a request body and returns the raw response. The caller must
+close a successful response body.
+- `func DoJSON[T](request *stdhttp.Request) (T, error)` — DoJSON sends request, decodes a successful JSON response into T (including
+anonymous struct results), and closes the response body.
+- `func Get[T](target string, ctx context.Context = nil) (T, error)` — Get[T] sends a GET request and decodes its JSON response into T, including
+anonymous struct types.
+- `func Post[T](target string, value any, ctx context.Context = nil) (T, error)` — Post[T] sends value as a JSON request body and decodes a successful JSON
+response into T. Anonymous struct request and response values are supported.
+- `func PostForm(target string, values any, ctx context.Context = nil) (*stdhttp.Response, error)` — PostForm sends URL-encoded form values from an anonymous struct or url.Values.
+The caller must close a successful response body.
+- `func UploadFiles(target string, values url.Values, files []*UploadFile, ctx context.Context = nil) (*stdhttp.Response, error)` — UploadFiles sends form values and files as multipart form data. An empty
+Filename uses the file's base name. The caller must close a successful
+response body.
+- `func Upload(target string, values any, files map[string]string, ctx context.Context = nil) (*stdhttp.Response, error)` — Upload accepts an anonymous struct of form fields and a map from file field
+names to paths. Use UploadFiles with url.Values and UploadFile values for
+repeated values or custom filenames.
+
+Defined in [client.gpp:28](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/exp/http/client.gpp#L28).
+
+#### `CookieOptions`
+
+CookieOptions controls the browser session cookie used by Accounts.
+
+
+```gpp
+class CookieOptions
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `Name` | `string` |  |
+| `Domain` | `string` |  |
+| `Path` | `string` |  |
+| `Secure` | `bool` |  |
+| `SameSite` | `string` |  |
+| `MaxAge` | `time.Duration` |  |
+
+
+**Methods**
+
+- `func init(name string = "gpp_session", domain string = "", path string = "/", secure bool = false, sameSite string = "Lax", maxAge time.Duration = 30*24*time.Hour)`
+
+Defined in [accounts.gpp:58](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/exp/http/accounts.gpp#L58).
+
+#### `SignupRequest`
+
+SignupRequest contains the common credentials and additional form values
+for an application-specific signup flow.
+
+
+```gpp
+class SignupRequest
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `Type` | `string` |  |
+| `Email` | `string` |  |
+| `Fields` | `map[string][]string` |  |
+
+Defined in [accounts.gpp:38](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/exp/http/accounts.gpp#L38).
+
+#### `UploadFile`
+
+UploadFile describes one file part in a multipart request.
+
+
+```gpp
+class UploadFile
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `Field` | `string` |  |
+| `Path` | `string` |  |
+| `Filename` | `string` |  |
+
+Defined in [client.gpp:21](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/exp/http/client.gpp#L21).
+
+<!-- generated-library-api:end -->

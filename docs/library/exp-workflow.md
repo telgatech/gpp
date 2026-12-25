@@ -105,3 +105,107 @@ the same file and verifies that the workflow resumes:
 gpp run examples/workflow.gpp -- seed
 gpp test tests/workflow.gpp
 ```
+
+<!-- generated-library-api:start -->
+
+## API reference
+
+Generated from the bundled source for `gpp/exp/workflow`. This section lists exported declarations and their source signatures.
+
+### Classes
+
+#### `Message`
+
+Message adds durable state-machine execution to a serializable queue message.
+
+
+```gpp
+class Message : queue.Message
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `CurrentState` | `string` |  |
+
+Defined in [workflow.gpp:41](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/exp/workflow/workflow.gpp#L41).
+
+### Types
+
+#### `State`
+
+State declares one state in a state machine.
+
+
+```gpp
+type State struct {
+	Name       string
+	Terminal   bool
+	Retries    int
+	HasRetries bool
+}
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `Name` | `string` |  |
+| `Terminal` | `bool` |  |
+| `Retries` | `int` |  |
+| `HasRetries` | `bool` |  |
+
+Defined in [workflow.gpp:11](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/exp/workflow/workflow.gpp#L11).
+
+#### `Transition`
+
+Transition routes a state and its completed event to another state.
+
+
+```gpp
+type Transition struct {
+	From string
+	On   string
+	To   string
+}
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `From` | `string` |  |
+| `On` | `string` |  |
+| `To` | `string` |  |
+
+Defined in [workflow.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/exp/workflow/workflow.gpp#L19).
+
+#### `Wait`
+
+Wait pauses a state until its signal arrives or its timeout expires.
+
+
+```gpp
+type Wait struct {
+	State        string
+	Signal       string
+	Timeout      time.Duration
+	TimeoutEvent string
+	HasTimeout   bool
+}
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `State` | `string` |  |
+| `Signal` | `string` |  |
+| `Timeout` | `time.Duration` |  |
+| `TimeoutEvent` | `string` |  |
+| `HasTimeout` | `bool` |  |
+
+Defined in [workflow.gpp:26](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/exp/workflow/workflow.gpp#L26).
+
+<!-- generated-library-api:end -->

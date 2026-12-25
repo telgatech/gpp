@@ -58,9 +58,9 @@ labels := people.Map(person => {
 
 The parameter type is inferred from the collection element type, so these lambdas do not need explicit parameter types.
 
-## Function reference
+## More examples
 
-### Slice extensions
+### Slices
 
 #### `Append(values ...T) []T`
 
@@ -347,7 +347,7 @@ Sorts the slice **in place** by an ordered key selected from each element, in de
 people.ReverseBy(person => person.Name)
 ```
 
-### Comparable slice extensions
+### Comparable slices
 
 These methods are available when the slice element type is comparable.
 
@@ -375,7 +375,7 @@ Returns the index of the first equal value, or `-1` if it is absent.
 position := roles.Index("editor")
 ```
 
-### Ordered slice extensions
+### Ordered slices
 
 These methods are available when the element type has Go's ordered comparison operators.
 
@@ -411,7 +411,7 @@ Returns the largest element and `true`. For an empty slice, returns the zero val
 highest, hasScores := scores.Max()
 ```
 
-### String extensions
+### Strings
 
 #### `Reverse() string`
 
@@ -741,7 +741,7 @@ settings["enabled"] = true
 
 For non-string keys, use Go's typed map literal syntax.
 
-### Map extensions
+### Maps
 
 #### `Each(fn func(K, V))` and `Each(fn func(K, V) error) error`
 
@@ -820,7 +820,7 @@ Returns a new map with the same keys and values. It is a shallow copy: reference
 updated := defaults.Clone()
 ```
 
-### Error extensions
+### Errors
 
 #### `Is(target error) bool`
 
@@ -846,7 +846,7 @@ Searches the error chain for a value assignable to `T` and returns it. If no mat
 var pathErr *os.PathError = err.As[*os.PathError]()
 ```
 
-### Reader and writer extensions
+### Readers and writers
 
 #### `ReadAll() ([]byte, error)`
 
@@ -864,6 +864,1049 @@ Writes the string to an `io.Writer`, returning the number of bytes written and a
 count := writer.WriteString("hello")
 ```
 
+<!-- generated-library-api:start -->
+
+## API reference
+
+Generated from the bundled source for `Prelude (implicit)`. This section lists exported declarations and their source signatures.
+
+### Classes
+
+#### `Pair`
+
+
+```gpp
+class Pair[A, B]
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `First` | `A` |  |
+| `Second` | `B` |  |
+
+Defined in [prelude.gpp:14](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L14).
+
+### Extensions
+
+#### `[]T.All(fn func(T) bool) bool`
+
+
+```gpp
+extension func []T.All(fn func(T) bool) bool
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.Any(fn func(T) bool) bool`
+
+
+```gpp
+extension func []T.Any(fn func(T) bool) bool
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.Any() bool`
+
+
+```gpp
+extension func []T.Any() bool
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.Append(values ...T) []T`
+
+
+```gpp
+extension func []T.Append(values ...T) []T
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `error.As[T any]() T`
+
+
+```gpp
+extension func error.As[T any]() T
+```
+Defined in [prelude.gpp:760](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L760).
+
+#### `string.Blank() bool`
+
+
+```gpp
+extension func string.Blank() bool
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `map[K]V.Clone() map[K]V`
+
+
+```gpp
+extension func map[K]V.Clone() map[K]V
+```
+Defined in [prelude.gpp:685](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L685).
+
+#### `string.CompileRegex() (*regexp.Regexp, error)`
+
+
+```gpp
+extension func string.CompileRegex() (*regexp.Regexp, error)
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `[]T.Contains(value T) bool`
+
+
+```gpp
+extension func []T.Contains(value T) bool
+```
+Defined in [prelude.gpp:310](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L310).
+
+#### `string.Contains(substr string) bool`
+
+
+```gpp
+extension func string.Contains(substr string) bool
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.ContainsAny(characters string) bool`
+
+
+```gpp
+extension func string.ContainsAny(characters string) bool
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.ContainsFunc(predicate func(rune) bool) bool`
+
+
+```gpp
+extension func string.ContainsFunc(predicate func(rune) bool) bool
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.ContainsRune(character rune) bool`
+
+
+```gpp
+extension func string.ContainsRune(character rune) bool
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.Count(substr string) int`
+
+
+```gpp
+extension func string.Count(substr string) int
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.Cut(separator string) (string, string, bool)`
+
+
+```gpp
+extension func string.Cut(separator string) (string, string, bool)
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.CutLast(separator string) (string, string, bool)`
+
+
+```gpp
+extension func string.CutLast(separator string) (string, string, bool)
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.CutPrefix(prefix string) (string, bool)`
+
+
+```gpp
+extension func string.CutPrefix(prefix string) (string, bool)
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.CutSuffix(suffix string) (string, bool)`
+
+
+```gpp
+extension func string.CutSuffix(suffix string) (string, bool)
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `map[K]V.Delete(key K) bool`
+
+
+```gpp
+extension func map[K]V.Delete(key K) bool
+```
+Defined in [prelude.gpp:685](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L685).
+
+#### `[]T.DeleteBy(predicate func(T) bool) []T`
+
+
+```gpp
+extension func []T.DeleteBy(predicate func(T) bool) []T
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.Drop(n int) []T`
+
+
+```gpp
+extension func []T.Drop(n int) []T
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.DropWhile(predicate func(T) bool) []T`
+
+
+```gpp
+extension func []T.DropWhile(predicate func(T) bool) []T
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.Each(fn func(T))`
+
+
+```gpp
+extension func []T.Each(fn func(T))
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.Each(fn func(T) error) error`
+
+
+```gpp
+extension func []T.Each(fn func(T) error) error
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `map[K]V.Each(fn func(K, V))`
+
+
+```gpp
+extension func map[K]V.Each(fn func(K, V))
+```
+Defined in [prelude.gpp:685](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L685).
+
+#### `map[K]V.Each(fn func(K, V) error) error`
+
+
+```gpp
+extension func map[K]V.Each(fn func(K, V) error) error
+```
+Defined in [prelude.gpp:685](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L685).
+
+#### `string.Empty() bool`
+
+
+```gpp
+extension func string.Empty() bool
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.EqualFold(other string) bool`
+
+
+```gpp
+extension func string.EqualFold(other string) bool
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.Fields() []string`
+
+
+```gpp
+extension func string.Fields() []string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `[]T.Filter(fn func(T) bool) []T`
+
+
+```gpp
+extension func []T.Filter(fn func(T) bool) []T
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.Find(fn func(T) bool) (T, bool)`
+
+
+```gpp
+extension func []T.Find(fn func(T) bool) (T, bool)
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.First() T`
+
+
+```gpp
+extension func []T.First() T
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.FlatMap[R](fn func(T) []R) []R`
+
+
+```gpp
+extension func []T.FlatMap[R](fn func(T) []R) []R
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `map[K]V.Get(key K) (V, bool)`
+
+
+```gpp
+extension func map[K]V.Get(key K) (V, bool)
+```
+Defined in [prelude.gpp:685](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L685).
+
+#### `map[K]V.Get(key K, fallback V) V`
+
+
+```gpp
+extension func map[K]V.Get(key K, fallback V) V
+```
+Defined in [prelude.gpp:685](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L685).
+
+#### `[]T.GroupBy[K comparable](key func(T) K) [][]T`
+
+
+```gpp
+extension func []T.GroupBy[K comparable](key func(T) K) [][]T
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `map[K]V.Has(key K) bool`
+
+
+```gpp
+extension func map[K]V.Has(key K) bool
+```
+Defined in [prelude.gpp:685](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L685).
+
+#### `string.HasPrefix(prefix string) bool`
+
+
+```gpp
+extension func string.HasPrefix(prefix string) bool
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.HasSuffix(suffix string) bool`
+
+
+```gpp
+extension func string.HasSuffix(suffix string) bool
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `[]T.Index(value T) int`
+
+
+```gpp
+extension func []T.Index(value T) int
+```
+Defined in [prelude.gpp:310](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L310).
+
+#### `string.Index(substr string) int`
+
+
+```gpp
+extension func string.Index(substr string) int
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.IndexAny(characters string) int`
+
+
+```gpp
+extension func string.IndexAny(characters string) int
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.IndexByte(character byte) int`
+
+
+```gpp
+extension func string.IndexByte(character byte) int
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.IndexFunc(predicate func(rune) bool) int`
+
+
+```gpp
+extension func string.IndexFunc(predicate func(rune) bool) int
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.IndexRune(character rune) int`
+
+
+```gpp
+extension func string.IndexRune(character rune) int
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `error.Is(target error) bool`
+
+
+```gpp
+extension func error.Is(target error) bool
+```
+Defined in [prelude.gpp:760](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L760).
+
+#### `string.IsBlank() bool`
+
+
+```gpp
+extension func string.IsBlank() bool
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `[]T.IsEmpty() bool`
+
+
+```gpp
+extension func []T.IsEmpty() bool
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `map[K]V.IsEmpty() bool`
+
+
+```gpp
+extension func map[K]V.IsEmpty() bool
+```
+Defined in [prelude.gpp:685](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L685).
+
+#### `[]string.Join(separator string) string`
+
+
+```gpp
+extension func []string.Join(separator string) string
+```
+Defined in [prelude.gpp:304](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L304).
+
+#### `map[K]V.Keys() []K`
+
+
+```gpp
+extension func map[K]V.Keys() []K
+```
+Defined in [prelude.gpp:685](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L685).
+
+#### `[]T.Last() T`
+
+
+```gpp
+extension func []T.Last() T
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `string.LastIndex(substr string) int`
+
+
+```gpp
+extension func string.LastIndex(substr string) int
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.LastIndexAny(characters string) int`
+
+
+```gpp
+extension func string.LastIndexAny(characters string) int
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.LastIndexByte(character byte) int`
+
+
+```gpp
+extension func string.LastIndexByte(character byte) int
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.LastIndexFunc(predicate func(rune) bool) int`
+
+
+```gpp
+extension func string.LastIndexFunc(predicate func(rune) bool) int
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.Lines() []string`
+
+
+```gpp
+extension func string.Lines() []string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `[]T.Map[R](fn func(T) R) []R`
+
+
+```gpp
+extension func []T.Map[R](fn func(T) R) []R
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `string.Map(mapping func(rune) rune) string`
+
+
+```gpp
+extension func string.Map(mapping func(rune) rune) string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `[]T.Max() (T, bool)`
+
+
+```gpp
+extension func []T.Max() (T, bool)
+```
+Defined in [prelude.gpp:343](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L343).
+
+#### `[]T.Min() (T, bool)`
+
+
+```gpp
+extension func []T.Min() (T, bool)
+```
+Defined in [prelude.gpp:343](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L343).
+
+#### `[]T.NotEmpty() bool`
+
+
+```gpp
+extension func []T.NotEmpty() bool
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `map[K]V.NotEmpty() bool`
+
+
+```gpp
+extension func map[K]V.NotEmpty() bool
+```
+Defined in [prelude.gpp:685](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L685).
+
+#### `[]T.Partition(predicate func(T) bool) ([]T, []T)`
+
+
+```gpp
+extension func []T.Partition(predicate func(T) bool) ([]T, []T)
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.Pop() (T, []T, bool)`
+
+
+```gpp
+extension func []T.Pop() (T, []T, bool)
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.Prepend(values ...T) []T`
+
+
+```gpp
+extension func []T.Prepend(values ...T) []T
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `io.Reader.ReadAll() ([]byte, error)`
+
+
+```gpp
+extension func io.Reader.ReadAll() ([]byte, error)
+```
+Defined in [prelude.gpp:776](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L776).
+
+#### `[]T.Reduce[A](initial A, fn func(A, T) A) A`
+
+
+```gpp
+extension func []T.Reduce[A](initial A, fn func(A, T) A) A
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `string.Repeat(count int) string`
+
+
+```gpp
+extension func string.Repeat(count int) string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.Replace(old string, new string, n int) string`
+
+
+```gpp
+extension func string.Replace(old string, new string, n int) string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.ReplaceAll(old string, new string) string`
+
+
+```gpp
+extension func string.ReplaceAll(old string, new string) string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `[]T.Reverse()`
+
+
+```gpp
+extension func []T.Reverse()
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `string.Reverse() string`
+
+
+```gpp
+extension func string.Reverse() string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `[]T.ReverseBy[K cmp.Ordered](key func(T) K)`
+
+
+```gpp
+extension func []T.ReverseBy[K cmp.Ordered](key func(T) K)
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.Sample(n int = 1) []T`
+
+
+```gpp
+extension func []T.Sample(n int = 1) []T
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.Scan[A](initial A, fn func(A, T) A) []A`
+
+
+```gpp
+extension func []T.Scan[A](initial A, fn func(A, T) A) []A
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.Shuffle()`
+
+
+```gpp
+extension func []T.Shuffle()
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.Sort(less func(T, T) bool)`
+
+
+```gpp
+extension func []T.Sort(less func(T, T) bool)
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.Sort()`
+
+
+```gpp
+extension func []T.Sort()
+```
+Defined in [prelude.gpp:343](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L343).
+
+#### `[]T.SortBy[K cmp.Ordered](key func(T) K)`
+
+
+```gpp
+extension func []T.SortBy[K cmp.Ordered](key func(T) K)
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.SortDesc()`
+
+
+```gpp
+extension func []T.SortDesc()
+```
+Defined in [prelude.gpp:343](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L343).
+
+#### `string.Split(sep string) []string`
+
+
+```gpp
+extension func string.Split(sep string) []string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.SplitAfter(separator string) []string`
+
+
+```gpp
+extension func string.SplitAfter(separator string) []string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.SplitAfterN(separator string, count int) []string`
+
+
+```gpp
+extension func string.SplitAfterN(separator string, count int) []string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.SplitN(separator string, count int) []string`
+
+
+```gpp
+extension func string.SplitN(separator string, count int) []string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `int.String() string`
+
+
+```gpp
+extension func int.String() string
+```
+Defined in [prelude.gpp:629](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L629).
+
+#### `int8.String() string`
+
+
+```gpp
+extension func int8.String() string
+```
+Defined in [prelude.gpp:633](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L633).
+
+#### `int16.String() string`
+
+
+```gpp
+extension func int16.String() string
+```
+Defined in [prelude.gpp:637](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L637).
+
+#### `int32.String() string`
+
+
+```gpp
+extension func int32.String() string
+```
+Defined in [prelude.gpp:641](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L641).
+
+#### `int64.String() string`
+
+
+```gpp
+extension func int64.String() string
+```
+Defined in [prelude.gpp:645](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L645).
+
+#### `uint.String() string`
+
+
+```gpp
+extension func uint.String() string
+```
+Defined in [prelude.gpp:649](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L649).
+
+#### `uint8.String() string`
+
+
+```gpp
+extension func uint8.String() string
+```
+Defined in [prelude.gpp:653](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L653).
+
+#### `uint16.String() string`
+
+
+```gpp
+extension func uint16.String() string
+```
+Defined in [prelude.gpp:657](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L657).
+
+#### `uint32.String() string`
+
+
+```gpp
+extension func uint32.String() string
+```
+Defined in [prelude.gpp:661](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L661).
+
+#### `uint64.String() string`
+
+
+```gpp
+extension func uint64.String() string
+```
+Defined in [prelude.gpp:665](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L665).
+
+#### `uintptr.String() string`
+
+
+```gpp
+extension func uintptr.String() string
+```
+Defined in [prelude.gpp:669](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L669).
+
+#### `float32.String() string`
+
+
+```gpp
+extension func float32.String() string
+```
+Defined in [prelude.gpp:673](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L673).
+
+#### `float64.String() string`
+
+
+```gpp
+extension func float64.String() string
+```
+Defined in [prelude.gpp:677](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L677).
+
+#### `bool.String() string`
+
+
+```gpp
+extension func bool.String() string
+```
+Defined in [prelude.gpp:681](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L681).
+
+#### `[]T.Take(n int) []T`
+
+
+```gpp
+extension func []T.Take(n int) []T
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.TakeWhile(predicate func(T) bool) []T`
+
+
+```gpp
+extension func []T.TakeWhile(predicate func(T) bool) []T
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `string.ToBool() (bool, error)`
+
+
+```gpp
+extension func string.ToBool() (bool, error)
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.ToFloat32() (float32, error)`
+
+
+```gpp
+extension func string.ToFloat32() (float32, error)
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.ToFloat64() (float64, error)`
+
+
+```gpp
+extension func string.ToFloat64() (float64, error)
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.ToInt() (int, error)`
+
+
+```gpp
+extension func string.ToInt() (int, error)
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.ToInt64() (int64, error)`
+
+
+```gpp
+extension func string.ToInt64() (int64, error)
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.ToLower() string`
+
+
+```gpp
+extension func string.ToLower() string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.ToTitle() string`
+
+
+```gpp
+extension func string.ToTitle() string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.ToUint64() (uint64, error)`
+
+
+```gpp
+extension func string.ToUint64() (uint64, error)
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.ToUpper() string`
+
+
+```gpp
+extension func string.ToUpper() string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.ToValidUTF8(replacement string) string`
+
+
+```gpp
+extension func string.ToValidUTF8(replacement string) string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.Trim(cutset string) string`
+
+
+```gpp
+extension func string.Trim(cutset string) string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.TrimFunc(predicate func(rune) bool) string`
+
+
+```gpp
+extension func string.TrimFunc(predicate func(rune) bool) string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.TrimLeft(cutset string) string`
+
+
+```gpp
+extension func string.TrimLeft(cutset string) string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.TrimLeftFunc(predicate func(rune) bool) string`
+
+
+```gpp
+extension func string.TrimLeftFunc(predicate func(rune) bool) string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.TrimPrefix(prefix string) string`
+
+
+```gpp
+extension func string.TrimPrefix(prefix string) string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.TrimRight(cutset string) string`
+
+
+```gpp
+extension func string.TrimRight(cutset string) string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.TrimRightFunc(predicate func(rune) bool) string`
+
+
+```gpp
+extension func string.TrimRightFunc(predicate func(rune) bool) string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.TrimSpace() string`
+
+
+```gpp
+extension func string.TrimSpace() string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `string.TrimSuffix(suffix string) string`
+
+
+```gpp
+extension func string.TrimSuffix(suffix string) string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `[]T.Unique() []T`
+
+
+```gpp
+extension func []T.Unique() []T
+```
+Defined in [prelude.gpp:310](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L310).
+
+#### `error.Unwrap() error`
+
+
+```gpp
+extension func error.Unwrap() error
+```
+Defined in [prelude.gpp:760](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L760).
+
+#### `map[K]V.Values() []V`
+
+
+```gpp
+extension func map[K]V.Values() []V
+```
+Defined in [prelude.gpp:685](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L685).
+
+#### `string.Words() []string`
+
+
+```gpp
+extension func string.Words() []string
+```
+Defined in [prelude.gpp:385](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L385).
+
+#### `io.Writer.WriteString(value string) (int, error)`
+
+
+```gpp
+extension func io.Writer.WriteString(value string) (int, error)
+```
+Defined in [prelude.gpp:783](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L783).
+
+#### `[]T.Zip[U](other []U) []Pair[T, U]`
+
+
+```gpp
+extension func []T.Zip[U](other []U) []Pair[T, U]
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+#### `[]T.ZipWith[U, R](other []U, fn func(T, U) R) []R`
+
+
+```gpp
+extension func []T.ZipWith[U, R](other []U, fn func(T, U) R) []R
+```
+Defined in [prelude.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/prelude.gpp#L19).
+
+<!-- generated-library-api:end -->
 ## Further reading
 
 - [Prelude specification](/reference/specifications/prelude)

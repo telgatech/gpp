@@ -154,6 +154,176 @@ Hooks receive the active `SQLExecutor`, which can be either a database
 connection or a transaction. A hook can use it for related writes on that same
 connection or transaction.
 
+<!-- generated-library-api:start -->
+
+## API reference
+
+Generated from the bundled source for `gpp/orm`. This section lists exported declarations and their source signatures.
+
+### Classes
+
+#### `Model`
+
+
+```gpp
+class Model
+```
+
+**Methods**
+
+- `func Destroy(exec SQLExecutor) error`
+- `func Insert(exec SQLExecutor) error`
+- `func Update(exec SQLExecutor) error`
+
+
+**Static methods**
+
+- `static func Model.Get(exec SQLExecutor, where string, args ...any) (*self, error)`
+- `static func Model.Select(exec SQLExecutor, where string, args ...any) ([]*self, error)`
+- `static func Model.All(exec SQLExecutor, sortBy string = "") ([]*self, error)`
+- `static func Model.Page(exec SQLExecutor, limit int = 50, afterID any = nil) ([]*self, error)`
+- `static func Model.Find(exec SQLExecutor, id any) (*self, error)`
+- `static func Model.First(exec SQLExecutor, sortBy string = "") (*self, error)`
+- `static func Model.Last(exec SQLExecutor, sortBy string = "") (*self, error)`
+- `static func Model.Truncate(exec SQLExecutor) error`
+
+Defined in [model.gpp:28](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/model.gpp#L28).
+
+#### `ValidationError`
+
+
+```gpp
+class ValidationError
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `Errors` | `map[string][]string` | Errors maps each invalid field name to its validation messages. |
+
+
+**Methods**
+
+- `func Add(field string, message string)`
+- `func IsEmpty() bool`
+- `func Error() string`
+
+Defined in [model.gpp:8](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/model.gpp#L8).
+
+### Types
+
+#### `SQLExecutor`
+
+
+```gpp
+type SQLExecutor interface {
+	sql.Executor
+}
+```
+Defined in [executor.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/executor.gpp#L5).
+
+### Functions
+
+#### `AllModel`
+
+
+```gpp
+func AllModel[T any](exec SQLExecutor, sortBy string) ([]*T, error)
+```
+Defined in [sql.gpp:532](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/sql.gpp#L532).
+
+#### `FindModel`
+
+
+```gpp
+func FindModel[T any](exec SQLExecutor, id any) (*T, error)
+```
+Defined in [sql.gpp:486](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/sql.gpp#L486).
+
+#### `FirstModel`
+
+
+```gpp
+func FirstModel[T any](exec SQLExecutor, sortBy string) (*T, error)
+```
+Defined in [sql.gpp:588](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/sql.gpp#L588).
+
+#### `Get`
+
+
+```gpp
+func Get[T any](exec SQLExecutor, query string, args ...any) (*T, error)
+```
+Defined in [sql.gpp:304](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/sql.gpp#L304).
+
+#### `LastModel`
+
+
+```gpp
+func LastModel[T any](exec SQLExecutor, sortBy string) (*T, error)
+```
+Defined in [sql.gpp:592](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/sql.gpp#L592).
+
+#### `PageModel`
+
+
+```gpp
+func PageModel[T any](exec SQLExecutor, limit int, afterID any) ([]*T, error)
+```
+Defined in [sql.gpp:545](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/sql.gpp#L545).
+
+#### `Select`
+
+
+```gpp
+func Select[T any](exec SQLExecutor, query string, args ...any) ([]*T, error)
+```
+Defined in [sql.gpp:312](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/sql.gpp#L312).
+
+#### `TruncateModel`
+
+
+```gpp
+func TruncateModel[T any](exec SQLExecutor) error
+```
+Defined in [sql.gpp:596](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/sql.gpp#L596).
+
+### Annotations
+
+#### `Column`
+
+
+```gpp
+annotation Column(name string) on field
+```
+Defined in [annotations.gpp:3](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/annotations.gpp#L3).
+
+#### `Ignore`
+
+
+```gpp
+annotation Ignore() on field
+```
+Defined in [annotations.gpp:3](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/annotations.gpp#L3).
+
+#### `PK`
+
+
+```gpp
+annotation PK() on field
+```
+Defined in [annotations.gpp:3](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/annotations.gpp#L3).
+
+#### `Table`
+
+
+```gpp
+annotation Table(name string) on class
+```
+Defined in [annotations.gpp:3](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/annotations.gpp#L3).
+
+<!-- generated-library-api:end -->
 ## Further reading
 
 - [ORM specification](/reference/specifications/std.orm)

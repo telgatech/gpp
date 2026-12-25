@@ -262,7 +262,9 @@ logs never go to stdout.
 
 The technical documentation is built with VitePress. It includes a practical
 landing page, installation, feature, and tooling guides, compiler notes, and
-the specifications mirrored from `spec/` at build time:
+the specifications mirrored from `spec/` at build time. Standard-library API
+references are generated from the bundled GPP source. The docs site requires
+Go 1.27 or newer and Node.js 20 or newer:
 
 ```bash
 npm install

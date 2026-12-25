@@ -96,3 +96,154 @@ between processes; use one open queue instance per file.
 
 See the [queue specification](/reference/specifications/std.exp.queue) for log
 format, recovery, and API details.
+
+<!-- generated-library-api:start -->
+
+## API reference
+
+Generated from the bundled source for `gpp/exp/queue`. This section lists exported declarations and their source signatures.
+
+### Classes
+
+#### `DeadLetter`
+
+
+```gpp
+class DeadLetter
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `ID` | `uint64` |  |
+| `Priority` | `int` |  |
+| `Retries` | `int` |  |
+| `LastError` | `string` |  |
+| `Message` | `GppMessage` |  |
+
+Defined in [queue.gpp:144](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/exp/queue/queue.gpp#L144).
+
+#### `Execution`
+
+Execution carries scheduling requests for the current message attempt.
+Message subclasses can request continuation, waiting, or a retry override.
+
+
+```gpp
+class Execution
+```
+
+**Methods**
+
+- `func Signal() string`
+- `func Continue()`
+- `func WaitFor(signal string, timeout time.Duration, timeoutEvent string)`
+- `func RetryLimit(retries int)`
+- `func Outcome() ExecutionOutcome`
+
+
+**Static methods**
+
+- `static func Execution.Create(signal string) *Execution`
+
+Defined in [queue.gpp:53](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/exp/queue/queue.gpp#L53).
+
+#### `Message`
+
+Message is the serializable base class for durable queue messages. Concrete
+subclasses provide the protected _execute hook and serialization for their own fields.
+
+
+```gpp
+class Message
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `Priority` | `int` |  |
+
+
+**Methods**
+
+- `func ExecutionContext() *Execution` — ExecutionContext is available while _execute is running. Specialized
+message types can use it to request continuation, waiting, or retries.
+- `func QueuePriority() int`
+
+Defined in [queue.gpp:21](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/exp/queue/queue.gpp#L21).
+
+#### `Queue`
+
+Queue stores GPP messages in a local append-only Gob log. It is intended for
+one process and small to medium queues.
+
+
+```gpp
+class Queue
+```
+
+**Methods**
+
+- `func Push(message GppMessage) error` — Push durably stores a message and schedules it for execution.
+- `func PushID(message GppMessage) (uint64, error)` — PushID stores a message and returns its durable queue ID.
+- `func Signal(id uint64, eventName string) error` — Signal resumes a message waiting for the matching string event.
+- `func Dead() []*DeadLetter` — Dead returns a snapshot of dead-letter messages without removing them.
+- `func Remove(item *DeadLetter) error` — Remove deletes one dead-letter entry. It does not remove active work.
+- `func Purge() error` — Purge removes all dead-letter entries from the durable queue log.
+- `func Drain(timeout time.Duration) error` — Drain stops accepting messages and waits for queued work to finish. If the
+timeout expires, it stops after the current message execution and preserves
+pending messages for the next queue.
+- `func Stop() error` — Stop stops after the current message execution and preserves pending messages.
+
+
+**Static methods**
+
+- `static func Queue.Create(file string) (*Queue, error)`
+- `static func Queue.CreateWithRetries(file string, retries int) (*Queue, error)`
+
+Defined in [queue.gpp:152](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/exp/queue/queue.gpp#L152).
+
+### Types
+
+#### `ExecutionOutcome`
+
+
+```gpp
+type ExecutionOutcome struct {
+	Continue     bool
+	WaitFor      string
+	WakeAt       int64
+	TimeoutEvent string
+	Retries      int
+	HasRetries   bool
+}
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `Continue` | `bool` |  |
+| `WaitFor` | `string` |  |
+| `WakeAt` | `int64` |  |
+| `TimeoutEvent` | `string` |  |
+| `Retries` | `int` |  |
+| `HasRetries` | `bool` |  |
+
+Defined in [queue.gpp:105](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/exp/queue/queue.gpp#L105).
+
+### Functions
+
+#### `New`
+
+New opens app.queue, or the supplied file, and allows three retries by default.
+
+
+```gpp
+func New(file string = "app.queue", retries int = 3) (*Queue, error)
+```
+Defined in [queue.gpp:1001](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/exp/queue/queue.gpp#L1001).
+
+<!-- generated-library-api:end -->

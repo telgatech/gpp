@@ -162,3 +162,163 @@ External template files can be watched during development when using the
 watch tooling.
 
 See the [template specification](/reference/specifications/tpl), [HTTP integration](/reference/specifications/tpl.http), [watch support](/reference/specifications/tpl.watch), and [ad hoc templates](/reference/specifications/tpl.adhoc).
+
+<!-- generated-library-api:start -->
+
+## API reference
+
+Generated from the bundled source for `gpp/tpl`. This section lists exported declarations and their source signatures.
+
+### Functions
+
+#### `Execute`
+
+
+```gpp
+func Execute(writer io.Writer, key string, args ...any) error
+```
+Defined in [tpl.gpp:175](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L175).
+
+#### `ExecuteIn`
+
+
+```gpp
+func ExecuteIn(scope string, writer io.Writer, key string, args ...any) error
+```
+Defined in [tpl.gpp:186](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L186).
+
+#### `HasIn`
+
+
+```gpp
+func HasIn(scope string, name string) bool
+```
+Defined in [tpl.gpp:179](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L179).
+
+#### `LoadDir`
+
+
+```gpp
+func LoadDir(source any) error
+```
+Defined in [tpl.gpp:414](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L414).
+
+#### `LoadDirIn`
+
+
+```gpp
+func LoadDirIn(scope string, source any) error
+```
+Defined in [tpl.gpp:418](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L418).
+
+#### `LoadFile`
+
+
+```gpp
+func LoadFile(source any, names ...string) error
+```
+Defined in [tpl.gpp:388](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L388).
+
+#### `LoadFileIn`
+
+
+```gpp
+func LoadFileIn(scope string, source any, names ...string) error
+```
+Defined in [tpl.gpp:392](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L392).
+
+#### `ManagedSourcePaths`
+
+
+```gpp
+func ManagedSourcePaths() []string
+```
+Defined in [tpl.gpp:233](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L233).
+
+#### `Param`
+
+
+```gpp
+func Param(name string) string
+```
+Defined in [tpl.gpp:333](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L333).
+
+#### `Register`
+
+
+```gpp
+func Register(name string, pattern string, render templateRenderer) error
+```
+Defined in [tpl.gpp:151](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L151).
+
+#### `RegisterIn`
+
+
+```gpp
+func RegisterIn(scope string, name string, pattern string, render templateRenderer) error
+```
+Defined in [tpl.gpp:155](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L155).
+
+#### `RegisterManaged`
+
+
+```gpp
+func RegisterManaged(name string, pattern string, source string, render templateRenderer) error
+```
+Defined in [tpl.gpp:212](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L212).
+
+#### `RegisterManagedIn`
+
+
+```gpp
+func RegisterManagedIn(scope string, name string, pattern string, source string, render templateRenderer) error
+```
+Defined in [tpl.gpp:216](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L216).
+
+#### `Reload`
+
+
+```gpp
+func Reload() error
+```
+Defined in [tpl.gpp:250](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L250).
+
+#### `ReloadIn`
+
+
+```gpp
+func ReloadIn(scope string) error
+```
+Defined in [tpl.gpp:270](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L270).
+
+#### `Render`
+
+Render is retained as a source-compatible alias for older GPP programs.
+
+
+```gpp
+func Render(writer io.Writer, key string, args ...any) error
+```
+Defined in [tpl.gpp:207](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L207).
+
+### Annotations
+
+#### `Path`
+
+
+```gpp
+annotation Path(pattern string) on template
+```
+Defined in [tpl.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L19).
+
+### Values
+
+#### `Funcs`
+
+
+```gpp
+var Funcs = functionRegistry{values: map[string]any{}}
+```
+Defined in [tpl.gpp:54](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L54).
+
+<!-- generated-library-api:end -->

@@ -169,6 +169,20 @@ func renderDocSearch(term string, options docOptions) int {
 }
 
 func documentationFiles(query string) ([]*compiler.File, string, string, error) {
+	if query == "prelude" || query == "gpp/prelude" || strings.HasPrefix(query, "prelude.") || strings.HasPrefix(query, "gpp/prelude.") {
+		file, err := compiler.LoadPrelude()
+		if err != nil {
+			return nil, "", "", err
+		}
+		prelude := *file
+		prelude.Package = "gpp.prelude"
+		suffix := strings.TrimPrefix(query, "gpp/prelude")
+		if suffix == query {
+			suffix = strings.TrimPrefix(query, "prelude")
+		}
+		packageName := "gpp.prelude"
+		return []*compiler.File{&prelude}, packageName + suffix, packageName, nil
+	}
 	for _, packagePath := range compiler.OfficialStdlibPackages() {
 		if query != packagePath && !strings.HasPrefix(query, packagePath+".") {
 			continue

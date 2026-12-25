@@ -261,3 +261,101 @@ time-zone prefixes, or named shortcuts.
 ## Specification
 
 - [Cron standard-library specification](/reference/specifications/std.cron)
+
+<!-- generated-library-api:start -->
+
+## API reference
+
+Generated from the bundled source for `gpp/cron`. This section lists exported declarations and their source signatures.
+
+### Classes
+
+#### `Cron`
+
+Cron owns an independent scheduler for one application or related group of
+annotated methods.
+
+
+```gpp
+class Cron
+```
+
+**Methods**
+
+- `func Start() error` — Start discovers this instance's annotated methods and starts its jobs.
+- `func Stop() error` — Stop cancels this scheduler's jobs and waits using a background context.
+- `func StopWithContext(ctx context.Context) error` — StopWithContext cancels this scheduler's jobs and waits up to ctx's deadline.
+
+Defined in [scheduler.gpp:9](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/cron/scheduler.gpp#L9).
+
+### Types
+
+#### `JobFunc`
+
+
+```gpp
+type JobFunc func(context.Context) error
+```
+Defined in [cron.gpp:15](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/cron/cron.gpp#L15).
+
+### Functions
+
+#### `Start`
+
+Start validates all registered schedules and starts them in the background.
+It returns immediately; call Stop during application shutdown.
+
+
+```gpp
+func Start() error
+```
+Defined in [cron.gpp:81](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/cron/cron.gpp#L81).
+
+#### `Stop`
+
+Stop cancels scheduled work and waits for running jobs to return or ctx to
+expire. A later Start call may start the registered jobs again.
+
+
+```gpp
+func Stop() error
+```
+Defined in [cron.gpp:180](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/cron/cron.gpp#L180).
+
+#### `StopWithContext`
+
+
+```gpp
+func StopWithContext(ctx context.Context) error
+```
+Defined in [cron.gpp:187](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/cron/cron.gpp#L187).
+
+### Annotations
+
+#### `Cron`
+
+
+```gpp
+annotation Cron(expression string) on function, method
+```
+Defined in [annotations.gpp:7](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/cron/annotations.gpp#L7).
+
+#### `Every`
+
+
+```gpp
+annotation Every(interval time.Duration) on function, method
+```
+Defined in [annotations.gpp:8](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/cron/annotations.gpp#L8).
+
+### Values
+
+#### `ErrInvalidSchedule`
+
+
+```gpp
+var ErrInvalidSchedule = errors.New("invalid cron schedule")
+```
+Defined in [cron.gpp:48](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/cron/cron.gpp#L48).
+
+<!-- generated-library-api:end -->

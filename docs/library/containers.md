@@ -233,3 +233,259 @@ slices, maps, or other referenced values inside an element.
 
 The runnable example in [Examples](/examples/containers-gpp)
 shows each type in use.
+
+<!-- generated-library-api:start -->
+
+## API reference
+
+Generated from the bundled source for `gpp/container`. This section lists exported declarations and their source signatures.
+
+### Classes
+
+#### `Deque`
+
+Deque is a double-ended queue backed by a growable circular slice.
+Its zero value is ready to use.
+
+
+```gpp
+class Deque
+```
+
+**Methods**
+
+- `func PushFront(value T)`
+- `func PushBack(value T)`
+- `func PopFront() (T, bool)`
+- `func PopBack() (T, bool)`
+- `func Front() (T, bool)`
+- `func Back() (T, bool)`
+- `func Len() int`
+- `func IsEmpty() bool`
+- `func Clear()`
+
+
+**Static methods**
+
+- `static func Deque.New[U any](values ...U) Deque[U]`
+
+Defined in [container.gpp:282](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L282).
+
+#### `List`
+
+List is a doubly linked list with typed nodes. Its zero value is ready to use.
+
+
+```gpp
+class List
+```
+
+**Methods**
+
+- `func PushFront(value T)`
+- `func PushBack(value T)`
+- `func PopFront() (T, bool)`
+- `func PopBack() (T, bool)`
+- `func Front() (T, bool)`
+- `func Back() (T, bool)`
+- `func Len() int`
+- `func IsEmpty() bool`
+- `func Clear()`
+- `func Values() []T`
+
+
+**Static methods**
+
+- `static func List.New[U any](values ...U) List[U]`
+
+Defined in [container.gpp:441](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L441).
+
+#### `OrderedMap`
+
+OrderedMap maps keys to values while preserving insertion order. Its zero value is ready to use.
+
+
+```gpp
+class OrderedMap
+```
+
+**Methods**
+
+- `func Set(key K, value V)`
+- `func Get(key K) (V, bool)`
+- `func Contains(key K) bool`
+- `func Delete(key K) bool`
+- `func Len() int`
+- `func IsEmpty() bool`
+- `func Clear()`
+- `func Keys() []K`
+- `func Values() []V`
+- `func Entries() []OrderedMapEntry[K, V]`
+
+Defined in [container.gpp:109](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L109).
+
+#### `OrderedMapEntry`
+
+OrderedMapEntry is one key/value pair returned by OrderedMap.Entries.
+
+
+```gpp
+class OrderedMapEntry
+```
+
+**Fields**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `Key` | `K` |  |
+| `Value` | `V` |  |
+
+Defined in [container.gpp:103](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L103).
+
+#### `PriorityQueue`
+
+PriorityQueue is a typed binary heap ordered by its less function.
+Construct it with PriorityQueue[T](less); its zero value is not usable.
+
+
+```gpp
+class PriorityQueue
+```
+
+**Methods**
+
+- `func Push(value T)`
+- `func Pop() (T, bool)`
+- `func Peek() (T, bool)`
+- `func Len() int`
+- `func IsEmpty() bool`
+- `func Clear()`
+
+
+**Static methods**
+
+- `static func PriorityQueue.New[U any](less func(U, U) bool, values ...U) *PriorityQueue[U]`
+
+Defined in [container.gpp:752](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L752).
+
+#### `Queue`
+
+Queue is a first-in, first-out container implemented using Deque.
+Its zero value is ready to use.
+
+
+```gpp
+class Queue
+```
+
+**Methods**
+
+- `func Enqueue(value T)`
+- `func Dequeue() (T, bool)`
+- `func Peek() (T, bool)`
+- `func Len() int`
+- `func IsEmpty() bool`
+- `func Clear()`
+
+
+**Static methods**
+
+- `static func Queue.New[U any](values ...U) Queue[U]`
+
+Defined in [container.gpp:396](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L396).
+
+#### `Ring`
+
+Ring stores values in a circular doubly linked sequence. Its zero value is ready to use.
+
+
+```gpp
+class Ring
+```
+
+**Methods**
+
+- `func PushFront(value T)`
+- `func PushBack(value T)`
+- `func Current() (T, bool)`
+- `func Next() (T, bool)`
+- `func Prev() (T, bool)`
+- `func Move(steps int) (T, bool)`
+- `func RemoveCurrent() (T, bool)`
+- `func Len() int`
+- `func IsEmpty() bool`
+- `func Clear()`
+- `func Values() []T`
+
+
+**Static methods**
+
+- `static func Ring.New[U any](values ...U) Ring[U]`
+
+Defined in [container.gpp:591](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L591).
+
+#### `Set`
+
+Set is a map-backed set whose zero value is ready to use.
+
+
+```gpp
+class Set
+```
+
+**Methods**
+
+- `func Add(values ...T) bool`
+- `func Remove(value T) bool`
+- `func Contains(value T) bool`
+- `func Len() int`
+- `func IsEmpty() bool`
+- `func Clear()`
+- `func Values() []T`
+- `func Union(other Set[T]) Set[T]` — Union returns a new set containing values from either set.
+- `func Intersect(other Set[T]) Set[T]` — Intersect returns a new set containing values present in both sets.
+- `func Minus(other Set[T]) Set[T]` — Minus returns a new set containing values in this set but not in other.
+
+
+**Static methods**
+
+- `static func Set.New[U comparable](values ...U) Set[U]`
+
+Defined in [container.gpp:3](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L3).
+
+#### `Stack`
+
+Stack is a last-in, first-out container. Its zero value is ready to use.
+
+
+```gpp
+class Stack
+```
+
+**Methods**
+
+- `func Push(value T)`
+- `func Pop() (T, bool)`
+- `func Peek() (T, bool)`
+- `func Len() int`
+- `func IsEmpty() bool`
+- `func Clear()`
+
+
+**Static methods**
+
+- `static func Stack.New[U any](values ...U) Stack[U]`
+
+Defined in [container.gpp:231](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L231).
+
+### Functions
+
+#### `NewPriorityQueue`
+
+
+```gpp
+func NewPriorityQueue[T](less func(T, T) bool, values ...T) *PriorityQueue[T]
+```
+Defined in [container.gpp:846](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L846).
+
+<!-- generated-library-api:end -->

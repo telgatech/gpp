@@ -41,3 +41,32 @@ callers cannot invoke it. `std.Hook` marks it for framework dispatch and hides
 it from completions; it does not change access by itself. Annotations belong to
 the declaration, so annotate an override as well when it should also be hidden
 from completions.
+
+<!-- generated-library-api:start -->
+
+## API reference
+
+Generated from the bundled source for `gpp/std`. This section lists exported declarations and their source signatures.
+
+### Annotations
+
+#### `Deprecated`
+
+
+```gpp
+annotation Deprecated(message string)
+```
+Defined in [annotations.gpp:3](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/std/annotations.gpp#L3).
+
+#### `Hook`
+
+Hook marks a method intended for framework dispatch rather than direct use.
+The leading underscore controls protected access; Hook hides it from completion lists.
+
+
+```gpp
+annotation Hook() on method
+```
+Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/std/annotations.gpp#L5).
+
+<!-- generated-library-api:end -->

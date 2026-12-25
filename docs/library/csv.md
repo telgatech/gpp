@@ -99,3 +99,56 @@ rows := csv.Parse[Person](
 `headers` defaults to `true`; set it to `false` to map by field or constructor parameter order. `delimiter` defaults to a comma. `comment` defaults to `0` (no comment rune), `trimLeadingSpace` and `lazyQuotes` default to `false`, and `fieldsPerRecord` defaults to `0`, which lets the reader determine the record width from its first row. These options follow Go's [`encoding/csv.Reader`](https://pkg.go.dev/encoding/csv#Reader) behavior.
 
 Supported fields include strings, booleans, signed and unsigned integers, floating-point numbers, pointers to supported fields, and values that implement `encoding.TextUnmarshaler`. Empty input maps to an empty string for string fields, zero for other value fields, and `nil` for pointer fields.
+
+<!-- generated-library-api:start -->
+
+## API reference
+
+Generated from the bundled source for `gpp/csv`. This section lists exported declarations and their source signatures.
+
+### Classes
+
+#### `Parser`
+
+Parser reads a CSV stream and converts its records into typed rows.
+
+
+```gpp
+class Parser
+```
+
+**Methods**
+
+- `func init(reader *stdcsv.Reader, headers bool)`
+- `func Each(handler func(T)) error` — Each decodes one row at a time and calls handler. It stops on the first
+CSV, conversion, or constructor error, so memory use stays constant.
+- `func EachError(handler func(T) error) error` — EachError streams rows to a handler that can stop parsing by returning an error.
+- `func All() ([]T, error)` — All reads the remaining rows into memory. Use Each for large files.
+
+Defined in [csv.gpp:25](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/csv/csv.gpp#L25).
+
+### Functions
+
+#### `Parse`
+
+Parse creates a streaming CSV parser. By default, the first record contains
+column headers and comma separates fields. Set headers to false to map fields
+by their declaration or constructor parameter order.
+
+
+```gpp
+func Parse[T any](source io.Reader, headers bool = true, delimiter rune = ',', comment rune = 0, trimLeadingSpace bool = false, lazyQuotes bool = false, fieldsPerRecord int = 0) (*Parser[T], error)
+```
+Defined in [csv.gpp:107](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/csv/csv.gpp#L107).
+
+### Annotations
+
+#### `Name`
+
+
+```gpp
+annotation Name(name string) on field
+```
+Defined in [csv.gpp:13](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/csv/csv.gpp#L13).
+
+<!-- generated-library-api:end -->

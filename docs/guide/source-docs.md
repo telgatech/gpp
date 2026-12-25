@@ -25,6 +25,7 @@ Search by name or topic when you do not know the declaration path:
 gpp doc string.TrimSpace
 gpp doc --search template
 gpp doc --json gpp/http.Server
+gpp doc gpp/prelude
 ```
 
 Lookup uses GPP source documentation, so generated implementation names

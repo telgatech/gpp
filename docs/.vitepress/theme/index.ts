@@ -72,7 +72,7 @@ export default {
   Layout: () => h(DefaultTheme.Layout, null, {
     'layout-top': () => h('div', { class: 'early-release-banner', role: 'status' }, [
       h('span', { 'aria-hidden': 'true' }, '🎉 '),
-      h('strong', 'Alpha release. Features and documentation may change.')
+      h('strong', 'v1.0.0-rc1. The language is stable; standard library APIs may still change.')
     ]),
     'home-hero-actions-after': () => h('p', { class: 'home-brand-notice' }, [
       'GPP is an independent open source project, not affiliated with or endorsed by Google or the Go project.'

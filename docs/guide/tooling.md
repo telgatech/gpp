@@ -57,8 +57,9 @@ inspection; the temporary source is still removed.
 
 ## Developing the documentation site
 
-This site requires Node.js 20 or newer. Install its dependencies and start
-VitePress:
+This site requires Go 1.27 or newer to generate the bundled standard-library
+API references, and Node.js 20 or newer to build VitePress. Install the site
+dependencies and start VitePress:
 
 ```bash
 npm install
