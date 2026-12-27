@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026-12-27
 
 - Removed the legacy `/learn` pages and made strict dead-link checking part of the documentation build.
 - Standardized generated API reference cards for functions, annotations, classes, and structs; moved the HTTP blog, OpenAPI/Swagger, and OAuth/OIDC references to their dedicated pages.
