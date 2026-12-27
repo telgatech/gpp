@@ -6,7 +6,7 @@
 - Standardized generated API reference cards for functions, annotations, classes, and structs; moved the HTTP blog, OpenAPI/Swagger, and OAuth/OIDC references to their dedicated pages.
 - Grouped extension references that share the same API, matched struct heading sizes to class headings, and moved the `gpp/exp/http` API details into source comments.
 
-## v1.0.0-rc1 (2026-12-25)
+## 2026-12-25 @v1.0.0-rc1
 
 - Expanded the standard library package guides with package descriptions, usage examples, and generated type and function references linked to their GPP source declarations.
 - Added `gpp doc gpp/prelude` support and wired the API reference generator into the documentation sync and build workflows.
