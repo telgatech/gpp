@@ -1719,7 +1719,7 @@ func runGoProgramIn(directory string, workingDirectory string, arguments []strin
 	if err != nil {
 		return err
 	}
-	binary, err := os.CreateTemp("", "gpp-run-*")
+	binary, err := os.CreateTemp("", buildBinaryName("gpp-run-*", runtime.GOOS))
 	if err != nil {
 		return err
 	}
