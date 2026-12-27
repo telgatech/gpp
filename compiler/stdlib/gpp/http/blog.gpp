@@ -21,7 +21,13 @@ import (
     yaml "gopkg.in/yaml.v3"
 )
 
-// Blog is a mountable Markdown blog route group.
+// Blog is a mountable Markdown blog route group. It loads Markdown posts and
+// YAML frontmatter when the server starts, then serves index, article, search,
+// author, tag, and sitemap routes. Files are direct children of ContentDir;
+// title is required, slug defaults from title, date defaults to file time, and
+// drafts are omitted. baseURL must be an absolute HTTP or HTTPS URL and is used
+// for canonical and sitemap links. pageSize controls listing pagination. A
+// matching server template receives BlogPage; otherwise built-in HTML is used.
 class Blog @{Mountable} {
     ContentDir string
     Title string
@@ -29,6 +35,7 @@ class Blog @{Mountable} {
     Stylesheet string
     PageSize int
 
+    // init configures the content directory, site title, canonical URL, stylesheet URL, and page size.
     func init(contentDir string, title string = "Blog", baseURL string = "", stylesheet string = "", pageSize int = 10) {
         this.ContentDir = contentDir
         this.Title = title
@@ -83,27 +90,44 @@ type gppHTTPBlogTagLink struct {
     URL string
 }
 
-// BlogPage is the data passed to a custom HTML template for a blog route.
+// BlogPage is the data passed to a matching custom HTML template for a blog route.
 type BlogPage struct {
+    // Kind is index, post, search, author, or tag.
     Kind string
+    // BasePath is the mounted blog path prefix.
     BasePath string
+    // BaseURL is the configured canonical site origin.
     BaseURL string
+    // SiteTitle is the configured blog title.
     SiteTitle string
+    // Stylesheet is the configured browser-accessible stylesheet URL.
     Stylesheet string
     Title string
     Description string
+    // CanonicalURL is the absolute canonical URL for this page.
     CanonicalURL string
+    // Query is the search query when Kind is search.
     Query string
+    // Post is the article for a post page.
     Post * BlogPost
+    // Posts contains summaries for the current index or archive page.
     Posts []BlogPostSummary
+    // Page is the one-based current listing page.
     Page int
+    // PageSize is the configured maximum number of summaries per listing page.
     PageSize int
+    // Total is the number of matching posts before pagination.
     Total int
+    // PreviousURL and NextURL link to adjacent listing pages when available.
     PreviousURL string
     NextURL string
 }
 
-// BlogPost is the public data for a rendered blog article.
+// BlogPost is the public data for a rendered blog article. Frontmatter provides
+// title, date, slug, author, tags, description, image, imageAlt, and draft.
+// Missing slug comes from title, missing date comes from file modification
+// time, and missing imageAlt defaults to title. Body is rendered Markdown HTML
+// with raw HTML disabled.
 type BlogPost struct {
     Title string
     Date string

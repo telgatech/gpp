@@ -25,13 +25,17 @@ class UploadFile {
 	Filename string
 }
 
-// Client wraps Go's HTTP client with cookie persistence and typed helpers.
+// Client wraps Go's HTTP client with cookie persistence and typed JSON helpers.
+// Each client gets a cookie jar by default. BaseURL must be an absolute HTTP or
+// HTTPS URL; relative requests resolve under its path prefix, while absolute
+// request URLs bypass it.
 class Client {
 	BaseURL string
 	Timeout time.Duration
 	client *stdhttp.Client
 	baseURL *url.URL
 
+	// init configures the base URL and timeout. A zero timeout adds no total request deadline.
 	func init(baseURL string = "", timeout time.Duration = 0) error {
 		this.BaseURL = baseURL
 		this.Timeout = timeout
@@ -55,7 +59,7 @@ class Client {
 		return nil
 	}
 
-	// SetBaseURL changes the base used to resolve relative request URLs.
+	// SetBaseURL changes the base used to resolve relative request URLs; an empty value clears it.
 	func SetBaseURL(baseURL string) error {
 		if baseURL == "" {
 			this.BaseURL = ""
@@ -87,7 +91,7 @@ class Client {
 		this.client.Jar = jar
 	}
 
-	// Do sends request. The caller must close a successful response body.
+	// Do sends request after resolving a relative URL against BaseURL. The caller must close a successful response body.
 	func Do(request *stdhttp.Request) (*stdhttp.Response, error) {
 		if request == nil {
 			return nil, fmt.Errorf("http: request cannot be nil")
@@ -125,8 +129,8 @@ class Client {
 		return this.Do(request)
 	}
 
-	// DoJSON sends request, decodes a successful JSON response into T (including
-	// anonymous struct results), and closes the response body.
+	// DoJSON sends request, decodes a successful JSON response into T, and closes
+	// the body. Non-2xx responses return an error with status and up to 4 KiB of body text.
 	func DoJSON[T](request *stdhttp.Request) (T, error) {
 		var result T
 		response, err := this.Do(request)
@@ -152,8 +156,8 @@ class Client {
 		return result, nil
 	}
 
-	// Get[T] sends a GET request and decodes its JSON response into T, including
-	// anonymous struct types.
+	// Get[T] sends a GET request and decodes its successful JSON response into T,
+	// including anonymous struct types. A nil context uses context.Background().
 	func Get[T](target string, ctx context.Context = nil) (T, error) {
 		ctx = gppHTTPContext(ctx)
 		request, err := stdhttp.NewRequestWithContext(ctx, stdhttp.MethodGet, target, nil)
@@ -166,7 +170,8 @@ class Client {
 	}
 
 	// Post[T] sends value as a JSON request body and decodes a successful JSON
-	// response into T. Anonymous struct request and response values are supported.
+	// response into T. Anonymous struct request and response values are supported;
+	// a nil context uses context.Background().
 	func Post[T](target string, value any, ctx context.Context = nil) (T, error) {
 		ctx = gppHTTPContext(ctx)
 		jsonValue, err := gppHTTPJSONValue(value)

@@ -20,6 +20,7 @@ import (
 	"time"
 )
 
+// OAuthProvider names a built-in OAuth or OpenID Connect provider.
 enum OAuthProvider string {
 	Google = "google"
 	Facebook = "facebook"
@@ -28,6 +29,7 @@ enum OAuthProvider string {
 	Apple = "apple"
 }
 
+// OAuthIdentity is the normalized identity delivered to an application's login hook.
 class OAuthIdentity {
 	Provider string
 	ID string
@@ -38,6 +40,7 @@ class OAuthIdentity {
 	Claims map[string]any
 }
 
+// OAuthToken contains the provider credentials passed to _oauthLoginWithToken.
 class OAuthToken {
 	AccessToken string
 	RefreshToken string

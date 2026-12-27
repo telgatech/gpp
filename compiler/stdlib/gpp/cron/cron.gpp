@@ -78,8 +78,10 @@ func registerJob(state *schedulerState, job registeredJob, allowExisting bool) e
     return nil
 }
 
-// Start validates all registered schedules and starts them in the background.
-// It returns immediately; call Stop during application shutdown.
+// Start validates all registered schedules and handler signatures before starting
+// jobs in the background. It returns immediately; invalid schedules wrap
+// ErrInvalidSchedule. A job never overlaps itself, missed overlapping runs are
+// skipped, returned errors and panics are logged, and jobs are not retried.
 func Start() error {
 	if err := registerAnnotatedFunctions(); err != nil {
 		return err
@@ -180,10 +182,12 @@ func startScheduler(state *schedulerState) error {
 // Stop cancels scheduled work and waits for running jobs to return or ctx to
 // expire. A later Start call may start the registered jobs again.
 
+// Stop cancels scheduled jobs and waits using a background context.
 func Stop() error {
 	return stopScheduler(&cronState, context.Background())
 }
 
+// StopWithContext cancels scheduled work and waits until jobs return or ctx expires.
 func StopWithContext(ctx context.Context) error {
     return stopScheduler(&cronState, ctx)
 }

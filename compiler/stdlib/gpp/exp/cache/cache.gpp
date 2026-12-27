@@ -13,6 +13,8 @@ import (
 
 // ErrNotFound is returned when a cache key is missing or expired.
 var ErrNotFound = errors.New("cache: key not found")
+
+// ErrEntryTooLarge is returned when one key and encoded value exceed the store's memory budget.
 var ErrEntryTooLarge = errors.New("cache: entry exceeds maxMemory")
 
 // DefaultMaxMemory is the default retained-payload budget for the in-process store.
@@ -22,20 +24,28 @@ const DefaultMaxMemory int = 1073741824
 // Delete removes every key matching a regular expression. A zero TTL means
 // no expiration; negative TTLs are invalid.
 type Store interface {
+    // Get returns the bytes stored for key and whether the key exists.
     Get(key string) ([]byte, bool, error)
+    // Set stores value until ttl expires; zero ttl means no expiration.
     Set(key string, value []byte, ttl time.Duration) error
+    // Delete removes all keys matching the regular expression pattern.
     Delete(pattern string) error
+    // Clear removes every entry from the store.
     Clear() error
 }
 
-// Cache provides typed GOB values over a byte-oriented Store.
+// Cache provides typed GOB values over a byte-oriented Store. Values must be GOB-encodable;
+// GPP classes with private fields should use encoding.Serializable.
 class Cache {
     store Store
 
+    // init creates a MemoryStore with the given byte budget and optional entry-count limit.
+    // The budget includes key bytes and encoded values; nonpositive maxEntries disables the count limit.
     func init(maxMemory int = 1073741824, maxEntries int = 0) {
         this.store = MemoryStore(maxMemory, maxEntries)
     }
 
+    // init uses a dedicated Store backend. Clear removes every entry from that store.
     func init(store Store) error {
         if store == nil {
             return fmt.Errorf("cache: store cannot be nil")
@@ -44,10 +54,12 @@ class Cache {
         return nil
     }
 
+    // Set GOB-encodes value and stores it without expiration.
     func Set[T any](key string, value T) error {
         return this.SetWithTTL(key, value, 0)
     }
 
+    // SetWithTTL GOB-encodes value and stores it until ttl expires. Zero ttl means no expiration; negative ttl is invalid.
     func SetWithTTL[T any](key string, value T, ttl time.Duration) error {
         if strings.TrimSpace(key) == "" {
             return fmt.Errorf("cache: key cannot be empty")
@@ -65,6 +77,8 @@ class Cache {
         return nil
     }
 
+    // Get decodes a key's GOB value as T. Missing and expired keys return ErrNotFound.
+    // In GPP, handle the error with try/catch or capture both return values.
     func Get[T any](key string) (T, error) {
         var zero T
         if strings.TrimSpace(key) == "" {
@@ -84,6 +98,8 @@ class Cache {
         return value, nil
     }
 
+    // GetOrSet loads and caches a value only when key is missing or expired. Loader errors are not cached;
+    // concurrent misses may call load more than once. In GPP, handle errors with try/catch or capture both results.
     func GetOrSet[T any](key string, ttl time.Duration, load func() (T, error)) (T, error) {
         if ttl < 0 {
             var zero T
@@ -107,6 +123,7 @@ class Cache {
         return value, nil
     }
 
+    // Delete removes every key matching a regular expression pattern.
     func Delete(pattern string) error {
         if strings.TrimSpace(pattern) == "" {
             return fmt.Errorf("cache: delete pattern cannot be empty")
@@ -120,6 +137,7 @@ class Cache {
         return nil
     }
 
+    // Clear removes every entry from this cache's Store. Use a dedicated Store backend.
     func Clear() error {
         if err := this.store.Clear(); err != nil {
             return fmt.Errorf("cache: clear store: %w", err)
@@ -135,7 +153,8 @@ type cacheEntry struct {
     lru *list.Element
 }
 
-// MemoryStore is a concurrency-safe, in-process byte store with bounded LRU eviction.
+// MemoryStore is a concurrency-safe, in-process byte store with TTL pruning and least-recently-used eviction.
+// It defaults to a 1 GiB byte budget and no entry-count limit.
 class MemoryStore {
     mu sync.Mutex
     items map[string]cacheEntry
@@ -146,6 +165,7 @@ class MemoryStore {
     pruneTimer *time.Timer
     pruneAt int64
 
+    // init sets the byte budget and optional entry limit. Nonpositive maxEntries disables the count limit.
     func init(maxMemory int = 1073741824, maxEntries int = 0) {
         this.items = map[string]cacheEntry{}
         if maxMemory < 0 {
@@ -155,6 +175,7 @@ class MemoryStore {
         this.maxEntries = maxEntries
     }
 
+    // Get returns a copy of a live value and updates its LRU recency. Missing or expired keys return found=false.
     func Get(key string) ([]byte, bool, error) {
         this.mu.Lock()
         defer this.mu.Unlock()
@@ -171,6 +192,8 @@ class MemoryStore {
         return append([]byte(nil), entry.value...), true, nil
     }
 
+    // Set copies value, applies ttl, and evicts least-recently-used entries to stay within the configured limits.
+    // Reads update recency. Oversized entries return ErrEntryTooLarge; negative TTLs are invalid.
     func Set(key string, value []byte, ttl time.Duration) error {
         if ttl < 0 {
             return fmt.Errorf("cache: TTL cannot be negative")
@@ -206,6 +229,7 @@ class MemoryStore {
         return nil
     }
 
+    // Delete removes every key matching a regular expression pattern.
     func Delete(pattern string) error {
         matcher, err := regexp.Compile(pattern)
         if err != nil {
@@ -221,6 +245,7 @@ class MemoryStore {
         return nil
     }
 
+    // Clear removes every entry and stops expiration pruning.
     func Clear() error {
         this.mu.Lock()
         defer this.mu.Unlock()

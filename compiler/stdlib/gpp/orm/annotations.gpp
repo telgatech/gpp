@@ -1,8 +1,10 @@
 package gpp.orm
 
-annotation (
-	Table(name string) on class
-	Column(name string) on field
-	PK on field
-	Ignore on field
-)
+// Table overrides the model's default snake_case class name; schema-qualified names are allowed.
+annotation Table(name string) on class
+// Column overrides a field's default snake_case column name.
+annotation Column(name string) on field
+// PK marks a primary key. Fields named Id or ID are primary keys by default.
+annotation PK on field
+// Ignore excludes a field from persistence.
+annotation Ignore on field

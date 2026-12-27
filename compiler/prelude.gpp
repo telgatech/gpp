@@ -17,16 +17,19 @@ class Pair[A, B] {
 }
 
 	extend []T {
+	// Returns the slice with values appended at the end. Reassign the result because append may allocate a new backing array.
 	func Append(values ...T) []T {
 		return append(this, values...)
 	}
 
+	// Returns a new slice with values placed before the existing elements. Reassign the result to keep the new slice.
 	func Prepend(values ...T) []T {
 		result := make([]T, 0, len(values)+len(this))
 		result = append(result, values...)
 		return append(result, this...)
 	}
 
+	// Removes and returns the last element, the shortened slice, and whether an element was present. Reassign the returned slice; the removed slot is cleared.
 	func Pop() (T, []T, bool) {
 		if len(this) == 0 {
 			var zero T
@@ -39,12 +42,14 @@ class Pair[A, B] {
 		return last, this[:lastIndex], true
 	}
 
+	// Shuffles the slice in place using Go's package-level pseudorandom generator.
 	func Shuffle() {
 		rand.Shuffle(len(this), func(left, right int) {
 			this[left], this[right] = this[right], this[left]
 		})
 	}
 
+	// Returns up to n randomly selected elements without replacement, in random order. It returns a new slice and does not modify the source. When n exceeds the slice length, it returns every element; when n is non-positive or the source is empty, it returns an empty slice.
 	func Sample(n int = 1) []T {
 		if n <= 0 || len(this) == 0 {
 			return []T{}
@@ -59,12 +64,14 @@ class Pair[A, B] {
 		return result
 	}
 
+	// Each visits every element in slice order.
 	func Each(fn func(T)) {
 		for _, value := range this {
 			fn(value)
 		}
 	}
 
+	// Each calls the handler in slice order and stops at the first returned error.
 	func Each(fn func(T) error) error {
 		for _, value := range this {
 			if err := fn(value); err != nil {
@@ -74,6 +81,7 @@ class Pair[A, B] {
 		return nil
 	}
 
+	// Any reports whether at least one element matches the predicate.
 	func Any(fn func(T) bool) bool {
 		for _, value := range this {
 			if fn(value) {
@@ -83,10 +91,12 @@ class Pair[A, B] {
 		return false
 	}
 
+	// Any reports whether the slice contains at least one element.
 	func Any() bool {
 		return len(this) != 0
 	}
 
+	// Returns true only when every element matches. An empty slice returns true because there is no counterexample.
 	func All(fn func(T) bool) bool {
 		for _, value := range this {
 			if !fn(value) {
@@ -96,6 +106,7 @@ class Pair[A, B] {
 		return true
 	}
 
+	// Returns the first matching value and true; if none matches, returns the element type's zero value and false.
 	func Find(fn func(T) bool) (T, bool) {
 		for _, value := range this {
 			if fn(value) {
@@ -106,6 +117,7 @@ class Pair[A, B] {
 		return zero, false
 	}
 
+	// Returns a new slice containing matching values in their original order. The source slice is unchanged.
 	func Filter(fn func(T) bool) []T {
 		result := []T{}
 		for _, value := range this {
@@ -116,6 +128,7 @@ class Pair[A, B] {
 		return result
 	}
 
+	// Reduce combines elements from left to right, starting with initial.
 	func Reduce[A](initial A, fn func(A, T) A) A {
 		result := initial
 		for _, value := range this {
@@ -124,6 +137,7 @@ class Pair[A, B] {
 		return result
 	}
 
+	// FlatMap maps each element to a slice and concatenates the results in source order.
 	func FlatMap[R](fn func(T) []R) []R {
 		result := []R{}
 		for _, value := range this {
@@ -132,6 +146,8 @@ class Pair[A, B] {
 		return result
 	}
 
+	// Returns the matching elements and the non-matching elements, in that order.
+	// Both results preserve source order and are new slices.
 	func Partition(predicate func(T) bool) ([]T, []T) {
 		matched := []T{}
 		unmatched := []T{}
@@ -145,6 +161,7 @@ class Pair[A, B] {
 		return matched, unmatched
 	}
 
+	// GroupBy starts a new group whenever the key changes and preserves source order within each group.
 	func GroupBy[K comparable](key func(T) K) [][]T {
 		groups := [][]T{}
 		var previousKey K
@@ -162,6 +179,7 @@ class Pair[A, B] {
 		return groups
 	}
 
+	// Zip pairs elements by index and stops when either slice ends.
 	func Zip[U](other []U) []Pair[T, U] {
 		length := len(this)
 		if len(other) < length {
@@ -177,6 +195,7 @@ class Pair[A, B] {
 		return result
 	}
 
+	// ZipWith combines elements by index and stops when either slice ends.
 	func ZipWith[U, R](other []U, fn func(T, U) R) []R {
 		length := len(this)
 		if len(other) < length {
@@ -189,6 +208,7 @@ class Pair[A, B] {
 		return result
 	}
 
+	// Returns a copy of the longest prefix whose elements match the predicate.
 	func TakeWhile(predicate func(T) bool) []T {
 		end := 0
 		for end < len(this) && predicate(this[end]) {
@@ -197,6 +217,7 @@ class Pair[A, B] {
 		return append([]T{}, this[:end]...)
 	}
 
+	// Returns a copy of the suffix after the longest matching prefix.
 	func DropWhile(predicate func(T) bool) []T {
 		start := 0
 		for start < len(this) && predicate(this[start]) {
@@ -205,6 +226,7 @@ class Pair[A, B] {
 		return append([]T{}, this[start:]...)
 	}
 
+	// Scan returns each cumulative result after combining the next element with the prior value.
 	func Scan[A](initial A, fn func(A, T) A) []A {
 		result := make([]A, 1, len(this)+1)
 		result[0] = initial
@@ -214,6 +236,7 @@ class Pair[A, B] {
 		return result
 	}
 
+	// Returns a new slice without values that match the predicate, preserving the order of the remaining values. Reassign the result to keep the deletion:
 	func DeleteBy(predicate func(T) bool) []T {
 		result := make([]T, 0, len(this))
 		for _, value := range this {
@@ -224,6 +247,7 @@ class Pair[A, B] {
 		return result
 	}
 
+	// Returns the first element, or the zero value of the element type when the slice is empty. Use a length check when an empty slice must be distinguished from one whose first value is zero.
 	func First() T {
 		if len(this) == 0 {
 			var zero T
@@ -232,6 +256,7 @@ class Pair[A, B] {
 		return this[0]
 	}
 
+	// Returns the last element, or the zero value of the element type when the slice is empty.
 	func Last() T {
 		if len(this) == 0 {
 			var zero T
@@ -240,14 +265,17 @@ class Pair[A, B] {
 		return this[len(this)-1]
 	}
 
+	// Reports whether the slice has no elements.
 	func IsEmpty() bool {
 		return len(this) == 0
 	}
 
+	// Reports whether the slice contains at least one element; it is the inverse of IsEmpty().
 	func NotEmpty() bool {
 		return len(this) != 0
 	}
 
+	// Returns a copy of the first n elements. A non-positive n gives an empty slice; a value larger than the length gives a copy of the whole slice.
 	func Take(n int) []T {
 		if n <= 0 {
 			return []T{}
@@ -258,6 +286,7 @@ class Pair[A, B] {
 		return append([]T{}, this[:n]...)
 	}
 
+	// Returns a copy of the elements after the first n. A non-positive n copies the whole slice; a value at least as large as the length gives an empty slice.
 	func Drop(n int) []T {
 		if n <= 0 {
 			return append([]T{}, this...)
@@ -268,6 +297,7 @@ class Pair[A, B] {
 		return append([]T{}, this[n:]...)
 	}
 
+	// Map transforms each element in source order into a new slice.
 	func Map[R](fn func(T) R) []R {
 		result := make([]R, 0, len(this))
 		for _, value := range this {
@@ -276,24 +306,28 @@ class Pair[A, B] {
 		return result
 	}
 
+	// Reverses the slice **in place**. It does not allocate or return a new slice.
 	func Reverse() {
 		for left, right := 0, len(this)-1; left < right; left, right = left+1, right-1 {
 			this[left], this[right] = this[right], this[left]
 		}
 	}
 
+	// Sorts the slice **in place** using the supplied “comes before” comparison. Use this overload for custom types or sort orders.
 	func Sort(less func(T, T) bool) {
 		sort.Slice(this, func(left, right int) bool {
 			return less(this[left], this[right])
 		})
 	}
 
+	// SortBy sorts the slice in ascending order of each element's key.
 	func SortBy[K cmp.Ordered](key func(T) K) {
 		sort.Slice(this, func(left, right int) bool {
 			return key(this[left]) < key(this[right])
 		})
 	}
 
+	// ReverseBy sorts the slice in descending order of each element's key.
 	func ReverseBy[K cmp.Ordered](key func(T) K) {
 		sort.Slice(this, func(left, right int) bool {
 			return key(this[left]) > key(this[right])
@@ -302,12 +336,14 @@ class Pair[A, B] {
 }
 
 extend []string {
+	// Join concatenates strings with separator between adjacent values.
 	func Join(separator string) string {
 		return strings.Join(this, separator)
 	}
 }
 
 extend []T where T comparable {
+	// Returns true if an equal value appears in the slice.
 	func Contains(value T) bool {
 		for _, candidate := range this {
 			if candidate == value {
@@ -317,6 +353,7 @@ extend []T where T comparable {
 		return false
 	}
 
+	// Returns the index of the first equal value, or -1 if it is absent.
 	func Index(value T) int {
 		for index, candidate := range this {
 			if candidate == value {
@@ -326,6 +363,7 @@ extend []T where T comparable {
 		return -1
 	}
 
+	// Returns a new slice containing the first occurrence of each value, preserving their original order.
 	func Unique() []T {
 		seen := map[T]struct{}{}
 		result := make([]T, 0, len(this))
@@ -341,18 +379,21 @@ extend []T where T comparable {
 }
 
 extend []T where T cmp.Ordered {
+	// Sorts the slice in ascending order **in place**.
 	func Sort() {
 		sort.Slice(this, func(left, right int) bool {
 			return this[left] < this[right]
 		})
 	}
 
+	// Sorts the slice in descending order **in place**.
 	func SortDesc() {
 		sort.Slice(this, func(left, right int) bool {
 			return this[left] > this[right]
 		})
 	}
 
+	// Returns the smallest element and true. For an empty slice, returns the zero value and false.
 	func Min() (T, bool) {
 		if len(this) == 0 {
 			var zero T
@@ -367,6 +408,7 @@ extend []T where T cmp.Ordered {
 		return result, true
 	}
 
+	// Returns the largest element and true. For an empty slice, returns the zero value and false.
 	func Max() (T, bool) {
 		if len(this) == 0 {
 			var zero T
@@ -383,6 +425,10 @@ extend []T where T cmp.Ordered {
 }
 
 extend string {
+	// Returns a new string with its Unicode code points in reverse order. It does not
+	// modify the original string. Combining marks are reversed as separate code
+	// points, so this is not grapheme-cluster reversal. Invalid UTF-8 bytes are
+	// converted to the Unicode replacement rune during reversal.
 	func Reverse() string {
 		characters := []rune(this)
 		for left, right := 0, len(characters)-1; left < right; left, right = left+1, right-1 {
@@ -391,100 +437,135 @@ extend string {
 		return string(characters)
 	}
 
+	// Compiles the string as a regular expression and returns (*regexp.Regexp, error). Invalid patterns are reported through the error result.
 	func CompileRegex() (*regexp.Regexp, error) {
 		value, err := regexp.Compile(this)
 		return value, err
 	}
 
+	// Removes all leading and trailing Unicode code points contained in cutset.
 	func Trim(cutset string) string {
 		return strings.Trim(this, cutset)
 	}
 
+	// Removes leading code points from cutset, leaving the right side unchanged.
 	func TrimLeft(cutset string) string {
 		return strings.TrimLeft(this, cutset)
 	}
 
+	// Removes trailing code points from cutset, leaving the left side unchanged.
 	func TrimRight(cutset string) string {
 		return strings.TrimRight(this, cutset)
 	}
 
+	// Remove the given prefix or suffix once when it matches; otherwise return the
+	// string unchanged.
 	func TrimPrefix(prefix string) string {
 		return strings.TrimPrefix(this, prefix)
 	}
 
+	// Remove the given prefix or suffix once when it matches; otherwise return the
+	// string unchanged.
 	func TrimSuffix(suffix string) string {
 		return strings.TrimSuffix(this, suffix)
 	}
 
+	// Trim runes from both ends, the left end, or the right end while the supplied
+	// func(rune) bool predicate returns true.
 	func TrimFunc(predicate func(rune) bool) string {
 		return strings.TrimFunc(this, predicate)
 	}
 
+	// Trim runes from both ends, the left end, or the right end while the supplied
+	// func(rune) bool predicate returns true.
 	func TrimLeftFunc(predicate func(rune) bool) string {
 		return strings.TrimLeftFunc(this, predicate)
 	}
 
+	// Trim runes from both ends, the left end, or the right end while the supplied
+	// func(rune) bool predicate returns true.
 	func TrimRightFunc(predicate func(rune) bool) string {
 		return strings.TrimRightFunc(this, predicate)
 	}
 
+	// Removes leading and trailing whitespace.
 	func TrimSpace() string {
 		return strings.TrimSpace(this)
 	}
 
+	// Returns the string converted to lowercase according to Go's Unicode-aware string functions.
 	func ToLower() string {
 		return strings.ToLower(this)
 	}
 
+	// Returns the string converted to uppercase.
 	func ToUpper() string {
 		return strings.ToUpper(this)
 	}
 
+	// Converts each rune to title case using Go's Unicode-aware string operation.
 	func ToTitle() string {
 		return strings.ToTitle(this)
 	}
 
+	// Replaces each run of invalid UTF-8 bytes with replacement.
 	func ToValidUTF8(replacement string) string {
 		return strings.ToValidUTF8(this, replacement)
 	}
 
+	// Reports whether substr occurs anywhere in the string.
 	func Contains(substr string) bool {
 		return strings.Contains(this, substr)
 	}
 
+	// Report whether the string contains any rune from characters, or the exact
+	// specified rune.
 	func ContainsAny(characters string) bool {
 		return strings.ContainsAny(this, characters)
 	}
 
+	// Report whether the string contains any rune from characters, or the exact
+	// specified rune.
 	func ContainsRune(character rune) bool {
 		return strings.ContainsRune(this, character)
 	}
 
+	// Reports whether any rune satisfies the predicate.
 	func ContainsFunc(predicate func(rune) bool) bool {
 		return strings.ContainsFunc(this, predicate)
 	}
 
+	// Reports whether the string begins with prefix.
 	func HasPrefix(prefix string) bool {
 		return strings.HasPrefix(this, prefix)
 	}
 
+	// Reports whether the string ends with suffix.
 	func HasSuffix(suffix string) bool {
 		return strings.HasSuffix(this, suffix)
 	}
 
+	// Returns a copy with up to n non-overlapping occurrences replaced. A negative n replaces every occurrence; zero makes no changes.
 	func Replace(old string, new string, n int) string {
 		return strings.Replace(this, old, new, n)
 	}
 
+	// Returns a copy with every non-overlapping occurrence of old replaced by new.
 	func ReplaceAll(old string, new string) string {
 		return strings.ReplaceAll(this, old, new)
 	}
 
+	// Split around the first or last separator. The boolean reports whether the
+	// separator was found; if absent, the original string is returned as the first
+	// result and the second result is empty.
 	func Cut(separator string) (string, string, bool) {
 		before, after, found := strings.Cut(this, separator)
 		return before, after, found
 	}
 
+	// Split around the first or last separator. The boolean reports whether the
+	// separator was found; if absent, the original string is returned as the first
+	// result and the second result is empty.
 	func CutLast(separator string) (string, string, bool) {
 		index := strings.LastIndex(this, separator)
 		if index < 0 {
@@ -493,122 +574,167 @@ extend string {
 		return this[:index], this[index+len(separator):], true
 	}
 
+	// Remove a matching prefix or suffix and report whether it matched.
 	func CutPrefix(prefix string) (string, bool) {
 		value, found := strings.CutPrefix(this, prefix)
 		return value, found
 	}
 
+	// Remove a matching prefix or suffix and report whether it matched.
 	func CutSuffix(suffix string) (string, bool) {
 		value, found := strings.CutSuffix(this, suffix)
 		return value, found
 	}
 
+	// Splits the string around each occurrence of sep. An empty separator splits between UTF-8 sequences.
 	func Split(sep string) []string {
 		return strings.Split(this, sep)
 	}
 
+	// Splits like Split, but limits the result to at most count elements, with
+	// the final element containing any unsplit remainder.
 	func SplitN(separator string, count int) []string {
 		return strings.SplitN(this, separator, count)
 	}
 
+	// Split while retaining each separator at the end of the corresponding piece.
+	// SplitAfterN also limits the number of returned pieces.
 	func SplitAfter(separator string) []string {
 		return strings.SplitAfter(this, separator)
 	}
 
+	// Split while retaining each separator at the end of the corresponding piece.
+	// SplitAfterN also limits the number of returned pieces.
 	func SplitAfterN(separator string, count int) []string {
 		return strings.SplitAfterN(this, separator, count)
 	}
 
+	// Splits on runs of Unicode whitespace and omits leading, trailing, and repeated whitespace.
 	func Fields() []string {
 		return strings.Fields(this)
 	}
 
+	// Returns the byte index of the first occurrence of substr, or -1 when absent.
 	func Index(substr string) int {
 		return strings.Index(this, substr)
 	}
 
+	// Returns the byte index of the last occurrence of substr, or -1 when absent.
 	func LastIndex(substr string) int {
 		return strings.LastIndex(this, substr)
 	}
 
+	// Find the first or last byte/rune or rune from a character set. The IndexFunc
+	// and LastIndexFunc forms accept a func(rune) bool predicate. All index
+	// methods return a byte offset or -1 when no match is found.
 	func IndexAny(characters string) int {
 		return strings.IndexAny(this, characters)
 	}
 
+	// Find the first or last byte/rune or rune from a character set. The IndexFunc
+	// and LastIndexFunc forms accept a func(rune) bool predicate. All index
+	// methods return a byte offset or -1 when no match is found.
 	func IndexRune(character rune) int {
 		return strings.IndexRune(this, character)
 	}
 
+	// Find the first or last byte/rune or rune from a character set. The IndexFunc
+	// and LastIndexFunc forms accept a func(rune) bool predicate. All index
+	// methods return a byte offset or -1 when no match is found.
 	func IndexByte(character byte) int {
 		return strings.IndexByte(this, character)
 	}
 
+	// Find the first or last byte/rune or rune from a character set. The IndexFunc
+	// and LastIndexFunc forms accept a func(rune) bool predicate. All index
+	// methods return a byte offset or -1 when no match is found.
 	func IndexFunc(predicate func(rune) bool) int {
 		return strings.IndexFunc(this, predicate)
 	}
 
+	// Find the first or last byte/rune or rune from a character set. The IndexFunc
+	// and LastIndexFunc forms accept a func(rune) bool predicate. All index
+	// methods return a byte offset or -1 when no match is found.
 	func LastIndexAny(characters string) int {
 		return strings.LastIndexAny(this, characters)
 	}
 
+	// Find the first or last byte/rune or rune from a character set. The IndexFunc
+	// and LastIndexFunc forms accept a func(rune) bool predicate. All index
+	// methods return a byte offset or -1 when no match is found.
 	func LastIndexByte(character byte) int {
 		return strings.LastIndexByte(this, character)
 	}
 
+	// LastIndexFunc returns the byte offset of the last rune matching predicate, or -1.
 	func LastIndexFunc(predicate func(rune) bool) int {
 		return strings.LastIndexFunc(this, predicate)
 	}
 
+	// Counts non-overlapping occurrences of substr. An empty substr has one match at each UTF-8 boundary.
 	func Count(substr string) int {
 		return strings.Count(this, substr)
 	}
 
+	// Returns the string repeated count times. Its behavior, including invalid counts, follows Go's strings.Repeat.
 	func Repeat(count int) string {
 		return strings.Repeat(this, count)
 	}
 
+	// Reports whether two strings are equal under Unicode case folding.
 	func EqualFold(other string) bool {
 		return strings.EqualFold(this, other)
 	}
 
+	// Reports whether the string is empty or consists only of whitespace.
 	func IsBlank() bool {
 		return len(strings.TrimSpace(this)) == 0
 	}
 
+	// Reports whether the string has zero bytes. Whitespace is not considered empty.
 	func Empty() bool {
 		return len(this) == 0
 	}
 
+	// Blank reports whether the string is empty or consists only of whitespace.
 	func Blank() bool {
 		return len(strings.TrimSpace(this)) == 0
 	}
 
+	// Splits on line endings, treating \r\n, \r, and \n as separators. A trailing line ending produces a final empty element.
 	func Lines() []string {
 		value := strings.ReplaceAll(this, "\r\n", "\n")
 		value = strings.ReplaceAll(value, "\r", "\n")
 		return strings.Split(value, "\n")
 	}
 
+	// Splits on Unicode whitespace, like Fields(). It is provided as a word-oriented name for the same operation.
 	func Words() []string {
 		return strings.Fields(this)
 	}
 
+	// Returns a copy with each rune replaced by the mapping result. Return -1 from
+	// the mapping to remove a rune.
 	func Map(mapping func(rune) rune) string {
 		return strings.Map(mapping, this)
 	}
 
+	// ToInt parses the string as a decimal int and returns strconv errors.
 	func ToInt() (int, error) {
 		return strconv.Atoi(this)
 	}
 
+	// ToInt64 parses the string as a base-10 signed 64-bit integer.
 	func ToInt64() (int64, error) {
 		return strconv.ParseInt(this, 10, 64)
 	}
 
+	// ToUint64 parses the string as a base-10 unsigned 64-bit integer.
 	func ToUint64() (uint64, error) {
 		return strconv.ParseUint(this, 10, 64)
 	}
 
+	// ToFloat32 parses the string as a 32-bit floating-point value.
 	func ToFloat32() (float32, error) {
 		value, err := strconv.ParseFloat(this, 32)
 		if err != nil {
@@ -617,78 +743,96 @@ extend string {
 		return float32(value), nil
 	}
 
+	// ToFloat64 parses the string as a 64-bit floating-point value.
 	func ToFloat64() (float64, error) {
 		return strconv.ParseFloat(this, 64)
 	}
 
+	// ToBool parses the string using strconv.ParseBool syntax.
 	func ToBool() (bool, error) {
 		return strconv.ParseBool(this)
 	}
 }
 
 extend int {
+	// String formats the integer in base 10.
 	func String() string { return strconv.Itoa(this) }
 }
 
 extend int8 {
+	// String formats the integer in base 10.
 	func String() string { return strconv.FormatInt(int64(this), 10) }
 }
 
 extend int16 {
+	// String formats the integer in base 10.
 	func String() string { return strconv.FormatInt(int64(this), 10) }
 }
 
 extend int32 {
+	// String formats the integer in base 10.
 	func String() string { return strconv.FormatInt(int64(this), 10) }
 }
 
 extend int64 {
+	// String formats the integer in base 10.
 	func String() string { return strconv.FormatInt(this, 10) }
 }
 
 extend uint {
+	// String formats the integer in base 10.
 	func String() string { return strconv.FormatUint(uint64(this), 10) }
 }
 
 extend uint8 {
+	// String formats the integer in base 10.
 	func String() string { return strconv.FormatUint(uint64(this), 10) }
 }
 
 extend uint16 {
+	// String formats the integer in base 10.
 	func String() string { return strconv.FormatUint(uint64(this), 10) }
 }
 
 extend uint32 {
+	// String formats the integer in base 10.
 	func String() string { return strconv.FormatUint(uint64(this), 10) }
 }
 
 extend uint64 {
+	// String formats the integer in base 10.
 	func String() string { return strconv.FormatUint(this, 10) }
 }
 
 extend uintptr {
+	// String formats the integer in base 10.
 	func String() string { return strconv.FormatUint(uint64(this), 10) }
 }
 
 extend float32 {
+	// String uses Go's shortest round-trippable base-10 float format.
 	func String() string { return strconv.FormatFloat(float64(this), 'g', -1, 32) }
 }
 
 extend float64 {
+	// String uses Go's shortest round-trippable base-10 float format.
 	func String() string { return strconv.FormatFloat(this, 'g', -1, 64) }
 }
 
 extend bool {
+	// String formats the boolean as true or false.
 	func String() string { return strconv.FormatBool(this) }
 }
 
 extend map[K]V {
+	// Each visits every map key/value pair in unspecified order.
 	func Each(fn func(K, V)) {
 		for key, value := range this {
 			fn(key, value)
 		}
 	}
 
+	// Each visits pairs in unspecified order and stops at the first callback error.
 	func Each(fn func(K, V) error) error {
 		for key, value := range this {
 			if err := fn(key, value); err != nil {
@@ -698,6 +842,7 @@ extend map[K]V {
 		return nil
 	}
 
+	// Returns a slice containing the map's keys. Map iteration order is unspecified, so the returned key order is unspecified too.
 	func Keys() []K {
 		result := make([]K, 0, len(this))
 		for key := range this {
@@ -706,6 +851,7 @@ extend map[K]V {
 		return result
 	}
 
+	// Returns a slice containing the map's values, in unspecified order.
 	func Values() []V {
 		result := make([]V, 0, len(this))
 		for _, value := range this {
@@ -714,11 +860,14 @@ extend map[K]V {
 		return result
 	}
 
+	// Reports whether the key exists, including when its associated value is the value type's zero value.
 	func Has(key K) bool {
 		_, ok := this[key]
 		return ok
 	}
 
+	// Removes key from the map and reports whether it existed. It returns false
+	// when the key was already absent.
 	func Delete(key K) bool {
 		_, ok := this[key]
 		if ok {
@@ -727,11 +876,17 @@ extend map[K]V {
 		return ok
 	}
 
+	// With one key argument, returns the value and whether the key exists, like Go's
+	// two-result map lookup. With a fallback argument, returns the value or the
+	// fallback when the key is absent.
 	func Get(key K) (V, bool) {
 		value, ok := this[key]
 		return value, ok
 	}
 
+	// With one key argument, returns the value and whether the key exists, like Go's
+	// two-result map lookup. With a fallback argument, returns the value or the
+	// fallback when the key is absent.
 	func Get(key K, fallback V) V {
 		value, ok := this[key]
 		if !ok {
@@ -740,14 +895,17 @@ extend map[K]V {
 		return value
 	}
 
+	// Reports whether the map has no entries.
 	func IsEmpty() bool {
 		return len(this) == 0
 	}
 
+	// Reports whether the map contains at least one entry.
 	func NotEmpty() bool {
 		return len(this) != 0
 	}
 
+	// Returns a new map with the same keys and values. It is a shallow copy: referenced values are not cloned.
 	func Clone() map[K]V {
 		result := make(map[K]V, len(this))
 		for key, value := range this {
@@ -758,14 +916,17 @@ extend map[K]V {
 }
 
 extend error {
+	// Reports whether the error chain contains target, using Go's errors.Is behavior.
 	func Is(target error) bool {
 		return errors.Is(this, target)
 	}
 
+	// Returns the error wrapped directly by this error, or nil when there is no direct wrapped error. Use Is to search an entire chain.
 	func Unwrap() error {
 		return errors.Unwrap(this)
 	}
 
+	// As searches the error chain for a value assignable to T, returning T's zero value when none is found.
 	func As[T any]() T {
 		var target T
 		errors.As(this, &target)
@@ -774,6 +935,7 @@ extend error {
 }
 
 extend io.Reader {
+	// Reads an io.Reader completely and returns its bytes and any read error. It follows io.ReadAll behavior.
 	func ReadAll() ([]byte, error) {
 		value, err := io.ReadAll(this)
 		return value, err
@@ -781,6 +943,7 @@ extend io.Reader {
 }
 
 extend io.Writer {
+	// WriteString writes value and returns the byte count and any write error.
 	func WriteString(value string) (int, error) {
 		count, err := io.WriteString(this, value)
 		return count, err

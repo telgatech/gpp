@@ -10,6 +10,7 @@ import (
 	"strings"
 )
 
+// Name maps a CSV column to a field when its normalized name differs.
 annotation Name(name string) on field
 
 type gppCSVRecordFieldProvider interface {
@@ -22,7 +23,8 @@ type gppCSVClassProvider interface {
 	GppCSVClass() *GppClass
 }
 
-// Parser reads a CSV stream and converts its records into typed rows.
+// Parser reads a CSV stream and converts its records into typed rows. It processes
+// rows as they arrive unless All is called to collect them.
 class Parser[T any] {
 	reader *stdcsv.Reader
 	headers bool
@@ -104,9 +106,14 @@ class Parser[T any] {
 	}
 }
 
-// Parse creates a streaming CSV parser. By default, the first record contains
-// column headers and comma separates fields. Set headers to false to map fields
-// by their declaration or constructor parameter order.
+// Parse creates a CSV parser. Headers default to true and are matched to field
+// or constructor parameter names case-insensitively after spaces, hyphens, and
+// underscores are removed. Without headers, values map by declaration order.
+// Extra columns are ignored; duplicate headers and invalid values return errors
+// with row context. Supported fields include strings, booleans, numeric values,
+// pointers to supported fields, and encoding.TextUnmarshaler values. Options
+// follow encoding/csv.Reader: delimiter defaults to comma, comment to zero,
+// trimLeadingSpace and lazyQuotes to false, and fieldsPerRecord to zero.
 func Parse[T any](source io.Reader, headers bool = true, delimiter rune = ',', comment rune = 0, trimLeadingSpace bool = false, lazyQuotes bool = false, fieldsPerRecord int = 0) (*Parser[T], error) {
 	if source == nil {
 		return nil, fmt.Errorf("csv: source is nil")

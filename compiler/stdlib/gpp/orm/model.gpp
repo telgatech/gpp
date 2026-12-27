@@ -9,6 +9,7 @@ class ValidationError {
 	// Errors maps each invalid field name to its validation messages.
 	Errors map[string][]string
 
+	// Add appends a validation message for field.
 	func Add(field string, message string) {
 		if this.Errors == nil {
 			this.Errors = map[string][]string{}
@@ -16,48 +17,59 @@ class ValidationError {
 		this.Errors[field] = append(this.Errors[field], message)
 	}
 
+	// IsEmpty reports whether any validation messages have been added.
 	func IsEmpty() bool {
 		return len(this.Errors) == 0
 	}
 
+	// Error formats the field validation messages as an error string.
 	func Error() string {
 		return fmt.Sprintf("orm: validation failed: %v", this.Errors)
 	}
 }
 
 class Model {
+	// Get loads models matching a SQL condition fragment and its bound arguments.
 	static func Get(exec SQLExecutor, where string, args ...any) (*self, error) {
 		return gppORMGetModel[self](exec, where, args...)
 	}
 
+	// Select loads all models matching a SQL condition fragment and its bound arguments.
 	static func Select(exec SQLExecutor, where string, args ...any) ([]*self, error) {
 		return gppORMSelectModel[self](exec, where, args...)
 	}
 
+	// All loads every model, ordered by the primary key or the selected persisted field.
 	static func All(exec SQLExecutor, sortBy string = "") ([]*self, error) {
 		return AllModel[self](exec, sortBy)
 	}
 
+	// Page loads up to limit models after the primary-key cursor. The default limit is 50.
 	static func Page(exec SQLExecutor, limit int = 50, afterID any = nil) ([]*self, error) {
 		return PageModel[self](exec, limit, afterID)
 	}
 
+	// Find loads one model by primary key.
 	static func Find(exec SQLExecutor, id any) (*self, error) {
 		return FindModel[self](exec, id)
 	}
 
+	// First loads the first model in ascending primary-key order or the selected field order.
 	static func First(exec SQLExecutor, sortBy string = "") (*self, error) {
 		return FirstModel[self](exec, sortBy)
 	}
 
+	// Last loads the last model in descending primary-key order or the selected field order.
 	static func Last(exec SQLExecutor, sortBy string = "") (*self, error) {
 		return LastModel[self](exec, sortBy)
 	}
 
+	// Truncate deletes every row from the model table without running per-instance hooks.
 	static func Truncate(exec SQLExecutor) error {
 		return TruncateModel[self](exec)
 	}
 
+	// Destroy deletes this model by primary key and runs its delete hooks.
 	func Destroy(exec SQLExecutor) error {
 		entity := gppORMDynamicObject(this).(gppORMHooks)
 		if err := entity.GppProtected_beforeDelete(exec); err != nil {
@@ -69,6 +81,7 @@ class Model {
 		return entity.GppProtected_afterDelete(exec)
 	}
 
+	// Insert validates and creates this model, running its create hooks.
 	func Insert(exec SQLExecutor) error {
 		entity := gppORMDynamicObject(this).(gppORMHooks)
 		if err := entity.GppProtected_validate(exec); err != nil {
@@ -83,6 +96,7 @@ class Model {
 		return entity.GppProtected_afterCreate(exec)
 	}
 
+	// Update validates and updates this model, running its update hooks.
 	func Update(exec SQLExecutor) error {
 		entity := gppORMDynamicObject(this).(gppORMHooks)
 		if err := entity.GppProtected_validate(exec); err != nil {
@@ -97,30 +111,37 @@ class Model {
 		return entity.GppProtected_afterUpdate(exec)
 	}
 
+	// _validate checks model fields before Insert or Update.
 	func _validate(exec SQLExecutor) error @{std.Hook} {
 		return nil
 	}
 
+	// _beforeCreate runs before a model is inserted.
 	func _beforeCreate(exec SQLExecutor) error @{std.Hook} {
 		return nil
 	}
 
+	// _afterCreate runs after a model is inserted.
 	func _afterCreate(exec SQLExecutor) error @{std.Hook} {
 		return nil
 	}
 
+	// _beforeUpdate runs before a model is updated.
 	func _beforeUpdate(exec SQLExecutor) error @{std.Hook} {
 		return nil
 	}
 
+	// _afterUpdate runs after a model is updated.
 	func _afterUpdate(exec SQLExecutor) error @{std.Hook} {
 		return nil
 	}
 
+	// _beforeDelete runs before a model is deleted.
 	func _beforeDelete(exec SQLExecutor) error @{std.Hook} {
 		return nil
 	}
 
+	// _afterDelete runs after a model is deleted.
 	func _afterDelete(exec SQLExecutor) error @{std.Hook} {
 		return nil
 	}

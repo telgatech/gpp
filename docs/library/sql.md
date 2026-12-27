@@ -44,25 +44,9 @@ events := db.Select[struct(employee_id: int64, event: string)](
 )
 ```
 
-`Get[T]` returns one value and `Select[T]` returns a slice. Use a pointer type
-argument such as `db.Get[*User](...)` when you want pointer results.
-`Select[T]` accepts one result type and returns `[]T`; tuple types such as
-`[int64, string]` are not supported as row shapes. Use an anonymous struct
-when a query selects multiple columns.
-
-For struct results, SQL column labels match field names without regard
-to case, underscores, or hyphens. For example, `created_at`, `CreatedAt`, and
-`created-at` match `CreatedAt`. Extra columns are discarded, and unmatched
-fields keep their zero values. Use explicit SQL aliases if labels are
-ambiguous or multiple fields normalize to the same name. If two columns map to
-the same field, the query returns an error.
-
-The destination-based `Get` and `Select` overloads are deprecated. Use a type
-argument to make a full-SQL result shape explicit.
-
-The [typed SQL feature guide](/guide/sql) covers struct mapping and pointer
-results. See the [SQL package specification](/reference/specifications/std.sql)
-for the full API contract.
+The API reference covers result scanning, field-name matching, and the
+recommended type-argument overloads. For model mapping and CRUD helpers, see
+the [ORM guide](/library/orm).
 
 <!-- generated-library-api:start -->
 
@@ -72,185 +56,149 @@ Generated from the bundled source for `gpp/sql`. This section lists exported dec
 
 ### Types
 
-#### `Executor`
+<div class="api-declaration-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>type Executor interface</code></p>
+</div>
+<div class="api-declaration-members">
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Exec(query string, args ...any) (sql.Result, error)</code></p>
+<div class="api-signature-description">
+<p>Exec executes a statement that does not return rows.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Query(query string, args ...any) (*sql.Rows, error)</code></p>
+<div class="api-signature-description">
+<p>Query runs a query that returns rows.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func QueryRow(query string, args ...any) *sql.Row</code></p>
+<div class="api-signature-description">
+<p>QueryRow runs a query expected to return at most one row.</p>
+</div>
+</div>
+</div>
+</div>
 
-
-```gpp
-type Executor interface {
-	Exec(query string, args ...any) (sql.Result, error)
-	Query(query string, args ...any) (*sql.Rows, error)
-	QueryRow(query string, args ...any) *sql.Row
-}
-```
-Defined in [sql.gpp:12](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/sql/sql.gpp#L12).
-
-#### `LoggedExecutor`
-
-LoggedExecutor forwards database operations and logs SQL statements and bound arguments when Logger is set.
-
-
-```gpp
-type LoggedExecutor struct {
-	Executor
-	Logger *log.Logger
-}
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `Executor` | `Executor` |  |
-| `Logger` | `*log.Logger` |  |
-
-Defined in [sql.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/sql/sql.gpp#L19).
+<div class="api-declaration-card api-struct-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>struct LoggedExecutor</code></p>
+<div class="api-declaration-description">
+<p>LoggedExecutor forwards database operations and logs SQL statements and bound arguments when Logger is set.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Fields</strong></p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Executor</code></td>
+<td><code>Executor</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Logger</code></td>
+<td><code>*log.Logger</code></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Exec(query string, args ...any) (sql.Result, error)</code></p>
+<div class="api-signature-description">
+<p>Exec logs and forwards a statement that does not return rows.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Query(query string, args ...any) (*sql.Rows, error)</code></p>
+<div class="api-signature-description">
+<p>Query logs and forwards a query that returns rows.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func QueryRow(query string, args ...any) *sql.Row</code></p>
+<div class="api-signature-description">
+<p>QueryRow logs and forwards a query expected to return at most one row.</p>
+</div>
+</div>
+</div>
+</div>
 
 ### Functions
 
-#### `Get`
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Get[T any](executor Executor, query string, args ...any) (T, error)</code></p>
+<div class="api-signature-description">
+<p>Get runs a full SQL query and scans its first row into T through any SQL executor.
+Struct columns match field names after case, underscore, and hyphen normalization;
+extra columns are ignored, unmatched fields stay zero, and duplicate matches fail.</p>
+</div>
+</div>
 
-Get runs a typed query through any SQL executor, including a LoggedExecutor.
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Select[T any](executor Executor, query string, args ...any) ([]T, error)</code></p>
+<div class="api-signature-description">
+<p>Select runs a full SQL query and scans its rows into []T through any SQL executor.
+Struct columns match field names after case, underscore, and hyphen normalization;
+extra columns are ignored, unmatched fields stay zero, and duplicate matches fail.</p>
+</div>
+</div>
 
-
-```gpp
-func Get[T any](executor Executor, query string, args ...any) (T, error)
-```
-Defined in [sql.gpp:58](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/sql/sql.gpp#L58).
-
-#### `Select`
-
-Select runs a typed query through any SQL executor, including a LoggedExecutor.
-
-
-```gpp
-func Select[T any](executor Executor, query string, args ...any) ([]T, error)
-```
-Defined in [sql.gpp:67](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/sql/sql.gpp#L67).
-
-#### `WithLogger`
-
-WithLogger wraps a database or transaction so gpp/sql operations log their SQL statements.
-
-
-```gpp
-func WithLogger(executor Executor, logger *log.Logger) *LoggedExecutor
-```
-Defined in [sql.gpp:45](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/sql/sql.gpp#L45).
+<div class="api-signature-entry">
+<p class="api-signature"><code>func WithLogger(executor Executor, logger *log.Logger) *LoggedExecutor</code></p>
+<div class="api-signature-description">
+<p>WithLogger wraps a database or transaction so gpp/sql operations log their SQL and bound arguments.</p>
+</div>
+</div>
 
 ### Extensions
 
-#### `*sql.DB.Get[T any](query string, args ...any) (T, error)`
+<div class="api-declaration-card api-extension-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>extend *sql.DB, *sql.Tx</code></p>
+</div>
+<div class="api-declaration-members">
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Get(target any, query string, args ...any) error</code></p>
+<div class="api-signature-description">
+<p>Get decodes into a caller-provided destination. Prefer Get[T]; this overload is deprecated.</p>
+</div>
+</div>
 
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Get[T any](query string, args ...any) (T, error)</code></p>
+<div class="api-signature-description">
+<p>Get runs a full SQL query and scans its first row into T.</p>
+</div>
+</div>
 
-```gpp
-extension func *sql.DB.Get[T any](query string, args ...any) (T, error)
-```
-Defined in [sql.gpp:303](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/sql/sql.gpp#L303).
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Select(target any, query string, args ...any) error</code></p>
+<div class="api-signature-description">
+<p>Select decodes into a caller-provided destination. Prefer Select[T]; this overload is deprecated.</p>
+</div>
+</div>
 
-#### `*sql.DB.Get(target any, query string, args ...any) error`
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Select[T any](query string, args ...any) ([]T, error)</code></p>
+<div class="api-signature-description">
+<p>Select runs a full SQL query and scans its rows into []T.</p>
+</div>
+</div>
 
-
-```gpp
-extension func *sql.DB.Get(target any, query string, args ...any) error
-```
-Defined in [sql.gpp:303](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/sql/sql.gpp#L303).
-
-#### `*sql.Tx.Get[T any](query string, args ...any) (T, error)`
-
-
-```gpp
-extension func *sql.Tx.Get[T any](query string, args ...any) (T, error)
-```
-Defined in [sql.gpp:303](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/sql/sql.gpp#L303).
-
-#### `*sql.Tx.Get(target any, query string, args ...any) error`
-
-
-```gpp
-extension func *sql.Tx.Get(target any, query string, args ...any) error
-```
-Defined in [sql.gpp:303](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/sql/sql.gpp#L303).
-
-#### `*sql.DB.Select[T any](query string, args ...any) ([]T, error)`
-
-
-```gpp
-extension func *sql.DB.Select[T any](query string, args ...any) ([]T, error)
-```
-Defined in [sql.gpp:303](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/sql/sql.gpp#L303).
-
-#### `*sql.DB.Select(target any, query string, args ...any) error`
-
-
-```gpp
-extension func *sql.DB.Select(target any, query string, args ...any) error
-```
-Defined in [sql.gpp:303](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/sql/sql.gpp#L303).
-
-#### `*sql.Tx.Select[T any](query string, args ...any) ([]T, error)`
-
-
-```gpp
-extension func *sql.Tx.Select[T any](query string, args ...any) ([]T, error)
-```
-Defined in [sql.gpp:303](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/sql/sql.gpp#L303).
-
-#### `*sql.Tx.Select(target any, query string, args ...any) error`
-
-
-```gpp
-extension func *sql.Tx.Select(target any, query string, args ...any) error
-```
-Defined in [sql.gpp:303](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/sql/sql.gpp#L303).
-
-### Methods on Go types
-
-#### `func Exec(query string, args ...any) (sql.Result, error)`
-
-
-```gpp
-func Exec(query string, args ...any) (sql.Result, error)
-```
-Defined in [sql.gpp:13](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/sql/sql.gpp#L13).
-
-#### `func Query(query string, args ...any) (*sql.Rows, error)`
-
-
-```gpp
-func Query(query string, args ...any) (*sql.Rows, error)
-```
-Defined in [sql.gpp:14](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/sql/sql.gpp#L14).
-
-#### `func QueryRow(query string, args ...any) *sql.Row`
-
-
-```gpp
-func QueryRow(query string, args ...any) *sql.Row
-```
-Defined in [sql.gpp:15](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/sql/sql.gpp#L15).
-
-#### `func (*LoggedExecutor) Exec(query string, args ...any) (sql.Result, error)`
-
-
-```gpp
-func (*LoggedExecutor) Exec(query string, args ...any) (sql.Result, error)
-```
-Defined in [sql.gpp:30](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/sql/sql.gpp#L30).
-
-#### `func (*LoggedExecutor) Query(query string, args ...any) (*sql.Rows, error)`
-
-
-```gpp
-func (*LoggedExecutor) Query(query string, args ...any) (*sql.Rows, error)
-```
-Defined in [sql.gpp:35](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/sql/sql.gpp#L35).
-
-#### `func (*LoggedExecutor) QueryRow(query string, args ...any) *sql.Row`
-
-
-```gpp
-func (*LoggedExecutor) QueryRow(query string, args ...any) *sql.Row
-```
-Defined in [sql.gpp:40](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/sql/sql.gpp#L40).
+</div>
+</div>
 
 <!-- generated-library-api:end -->

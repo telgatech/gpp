@@ -44,6 +44,92 @@
   outline-offset: 2px;
 }
 
+.api-signature-entry {
+  max-width: 100%;
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 8px;
+  background: var(--vp-c-bg-soft);
+}
+
+.api-signature-entry .api-signature {
+  margin: 0 0 0.3rem;
+}
+
+.api-signature-entry .api-signature code,
+.api-declaration-card .api-signature code {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  font-weight: 700;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.api-signature-description {
+  font-size: 0.92em;
+}
+
+.api-signature-description > :first-child {
+  margin-top: 0.2rem;
+}
+
+.api-signature-description > :last-child {
+  margin-bottom: 0;
+}
+
+.api-signature-entry > :last-child {
+  margin-bottom: 0;
+}
+
+.api-declaration-card {
+  max-width: 100%;
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 10px;
+  background: var(--vp-c-bg-soft);
+}
+
+.api-declaration-header > .api-signature {
+  margin: 0;
+}
+
+.api-class-card > .api-declaration-header > .api-signature code,
+.api-struct-card > .api-declaration-header > .api-signature code {
+  font-size: 1.15em;
+}
+
+.api-extension-card > .api-declaration-header > .api-signature code {
+  font-size: 1.15em;
+}
+
+.api-declaration-description > :first-child {
+  margin-top: 0.5rem;
+}
+
+.api-declaration-description {
+  font-size: 0.92em;
+}
+
+.api-declaration-description > :last-child {
+  margin-bottom: 0;
+}
+
+.api-declaration-members > p {
+  margin: 0.85rem 0 0.4rem;
+}
+
+.api-declaration-members > :last-child {
+  margin-bottom: 0;
+}
+
+.api-declaration-members .api-signature-entry {
+  margin: 0.5rem 0;
+  background: var(--vp-c-bg);
+}
+
 .early-release-banner {
   position: fixed;
   inset: 0 0 auto;

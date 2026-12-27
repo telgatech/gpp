@@ -2,10 +2,12 @@ package gpp.encoding
 
 import "encoding/json"
 
+// ToJSON encodes value as JSON bytes and returns marshal errors.
 func ToJSON(value any) ([]byte, error) {
 	return json.Marshal(value)
 }
 
+// FromJSON decodes JSON data into a value of type T and returns unmarshal errors.
 func FromJSON[T any](data []byte) (T, error) {
 	var value T
 	err := json.Unmarshal(data, &value)

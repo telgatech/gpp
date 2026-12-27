@@ -8,12 +8,15 @@ import (
 	"unicode/utf8"
 )
 
-// SSEStream writes server-sent events to the current HTTP response.
+// SSEStream writes server-sent events to the current HTTP response. The first
+// write sets event-stream and no-cache headers; each event is flushed immediately.
 class SSEStream {
 	Context *Context
 	Started bool
 
-	// Write sends one event and flushes it so the client can receive it immediately.
+	// Write sends one event and flushes it. Data may contain multiple lines;
+	// event names cannot contain line breaks, IDs cannot contain NUL or line
+	// breaks, and retryMS must not be negative.
 	func Write(data string, event string = "", id *string = nil, retryMS *int = nil) error {
 		if this.Context == nil {
 			return fmt.Errorf("http: SSE stream is not attached to a request")

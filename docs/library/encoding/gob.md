@@ -55,6 +55,6 @@ fmt.Println("restored", len(restored), "messages")
 
 For a stream or an existing destination, use the standard `encoding/gob` package directly or call `DecodeGOB` with the destination pointer. The helper API is aimed at convenient in-memory byte slices.
 
-The GOB helpers preserve encoder and decoder errors, which GPP propagates automatically unless you capture them. Prefer JSON or YAML when data needs to be inspected manually or consumed by non-Go systems.
+Prefer JSON or YAML when data needs to be inspected manually or consumed by non-Go systems.
 
 See the [GOB specification](/reference/specifications/serialization.gob) for supported values and details.

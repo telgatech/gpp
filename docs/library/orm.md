@@ -38,38 +38,10 @@ err = row.Scan(&employee.ID, &employee.Name, &employee.Email)
 
 :::
 
-Fields map to snake_case columns by default, and the class name supplies the
-snake_case table name (`Employee` becomes `employee`). Use
-`orm.Column("...")` or `orm.Table("...")` to override either name. Mark
-fields that are not database columns with `orm.Ignore`. A persisted field
-named `Id` or `ID` is the primary key by default. Use `orm.PK` for a differently
-named key; an explicit marker takes precedence over the name convention.
-
-Schema-qualified table names are supported in `orm.Table`, for example
-`@{orm.Table("sales.employees")}`. A derived table name has no schema prefix.
-
-For ORM model types, `Employee.Get` and `Employee.Select` generate the
-`SELECT` from the model mapping. Their first argument is a SQL condition
-fragment, such as `"id = $1"`, followed by its parameter values. `Find` looks
-up a model by its inferred or explicitly marked primary key. `All`, `First`, and `Last` sort by the
-primary key by default; `All` and `First` use ascending order, while `Last` uses
-descending order. They accept an optional persisted field or column name to
-sort by. `Find` requires a primary key; a custom sort field lets the other
-three work without one. `Employee.Get` and `Employee.Select` take condition
-fragments, not complete `SELECT` statements. For a complete query that should
-populate ORM models, the package exposes `orm.Get[T]` and
-`orm.Select[T]`. For scalar or ordinary struct results, use the separate
-[`gpp/sql` package](/library/sql).
-
-`Page` returns the first 50 rows in primary-key order. Pass the last row's
-primary-key value on subsequent calls to continue paging. Paging is sequential
-and requires a primary key.
-
-Cursor paging avoids large `OFFSET` values, which can require the database to
-compute and skip many rows. See PostgreSQL's [`LIMIT` and `OFFSET`
-documentation](https://www.postgresql.org/docs/current/queries-limit.html).
-
-The GPP calls omit the trailing `error` result. A database failure propagates through GPP's exception behavior; add a `try`/`catch` at a boundary when you need to recover or add context, and otherwise let it reach a higher-level handler.
+Model naming, primary-key defaults, query conditions, sorting, and cursor paging
+are described beside the corresponding annotations and methods in the API
+reference. Use `gpp/sql` for typed results from complete SQL queries that are not
+model CRUD operations.
 
 ## More examples
 
@@ -87,20 +59,8 @@ func RemoveEmployee(db *sql.DB, employee *Employee) {
 }
 ```
 
-`Destroy` deletes one model by primary key and runs its delete hooks.
-`Employee.Truncate(db)` removes every row from the model's table without
-per-instance hooks. It uses `DELETE FROM` for database portability and does not
-reset auto-increment sequences.
-
-Models persist themselves with `employee.Insert(db)` and
-`employee.Update(db)`.
-
-These methods require an ORM model. For a plain struct, use `db.Exec` with
-explicit SQL and values.
-
-For ORM model types, the query condition is passed as a SQL fragment and
-values remain parameterized. For multi-step changes, a transaction can be
-used anywhere a database handle is accepted:
+For multi-step changes, a transaction can be used anywhere a database handle
+is accepted:
 
 ```go
 func SaveChanges(db *sql.DB, employee *Employee, account *Account) {
@@ -114,10 +74,8 @@ func SaveChanges(db *sql.DB, employee *Employee, account *Account) {
 
 ## Model lifecycle hooks
 
-`orm.Model` provides protected hook methods for model-specific persistence
-behavior. Override them in a model class; the ORM calls them automatically
-through `Insert`, `Update`, and `Destroy`. Application code calls those
-persistence methods rather than invoking hooks directly.
+Override protected hook methods for model-specific persistence behavior. The
+ORM calls them through `Insert`, `Update`, and `Destroy`.
 
 ```gpp
 class Todo : orm.Model {
@@ -141,11 +99,6 @@ class Todo : orm.Model {
 }
 ```
 
-`_validate` runs before inserts and updates. `_beforeCreate` and `_afterCreate`
-run before and after insertion; `_beforeUpdate` and `_afterUpdate` run around
-updates; `_beforeDelete` and `_afterDelete` run around deletion. An error from a
-hook stops the operation and is propagated to the caller.
-
 `orm.ValidationError` carries a list of messages for each field in its
 `Errors` map. Repeated calls to `Add(field, message)` append messages, so one
 field can report more than one failure in a validation pass.
@@ -162,166 +115,219 @@ Generated from the bundled source for `gpp/orm`. This section lists exported dec
 
 ### Classes
 
-#### `Model`
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class Model</code></p>
+</div>
+<div class="api-declaration-members">
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Destroy(exec SQLExecutor) error</code></p>
+<div class="api-signature-description">
+<p>Destroy deletes this model by primary key and runs its delete hooks.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Insert(exec SQLExecutor) error</code></p>
+<div class="api-signature-description">
+<p>Insert validates and creates this model, running its create hooks.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Update(exec SQLExecutor) error</code></p>
+<div class="api-signature-description">
+<p>Update validates and updates this model, running its update hooks.</p>
+</div>
+</div>
+<p><strong>Static methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>static func Model.Get(exec SQLExecutor, where string, args ...any) (*self, error)</code></p>
+<div class="api-signature-description">
+<p>Get loads models matching a SQL condition fragment and its bound arguments.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>static func Model.Select(exec SQLExecutor, where string, args ...any) ([]*self, error)</code></p>
+<div class="api-signature-description">
+<p>Select loads all models matching a SQL condition fragment and its bound arguments.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>static func Model.All(exec SQLExecutor, sortBy string = "") ([]*self, error)</code></p>
+<div class="api-signature-description">
+<p>All loads every model, ordered by the primary key or the selected persisted field.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>static func Model.Page(exec SQLExecutor, limit int = 50, afterID any = nil) ([]*self, error)</code></p>
+<div class="api-signature-description">
+<p>Page loads up to limit models after the primary-key cursor. The default limit is 50.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>static func Model.Find(exec SQLExecutor, id any) (*self, error)</code></p>
+<div class="api-signature-description">
+<p>Find loads one model by primary key.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>static func Model.First(exec SQLExecutor, sortBy string = "") (*self, error)</code></p>
+<div class="api-signature-description">
+<p>First loads the first model in ascending primary-key order or the selected field order.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>static func Model.Last(exec SQLExecutor, sortBy string = "") (*self, error)</code></p>
+<div class="api-signature-description">
+<p>Last loads the last model in descending primary-key order or the selected field order.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>static func Model.Truncate(exec SQLExecutor) error</code></p>
+<div class="api-signature-description">
+<p>Truncate deletes every row from the model table without running per-instance hooks.</p>
+</div>
+</div>
+</div>
+</div>
 
-
-```gpp
-class Model
-```
-
-**Methods**
-
-- `func Destroy(exec SQLExecutor) error`
-- `func Insert(exec SQLExecutor) error`
-- `func Update(exec SQLExecutor) error`
-
-
-**Static methods**
-
-- `static func Model.Get(exec SQLExecutor, where string, args ...any) (*self, error)`
-- `static func Model.Select(exec SQLExecutor, where string, args ...any) ([]*self, error)`
-- `static func Model.All(exec SQLExecutor, sortBy string = "") ([]*self, error)`
-- `static func Model.Page(exec SQLExecutor, limit int = 50, afterID any = nil) ([]*self, error)`
-- `static func Model.Find(exec SQLExecutor, id any) (*self, error)`
-- `static func Model.First(exec SQLExecutor, sortBy string = "") (*self, error)`
-- `static func Model.Last(exec SQLExecutor, sortBy string = "") (*self, error)`
-- `static func Model.Truncate(exec SQLExecutor) error`
-
-Defined in [model.gpp:28](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/model.gpp#L28).
-
-#### `ValidationError`
-
-
-```gpp
-class ValidationError
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `Errors` | `map[string][]string` | Errors maps each invalid field name to its validation messages. |
-
-
-**Methods**
-
-- `func Add(field string, message string)`
-- `func IsEmpty() bool`
-- `func Error() string`
-
-Defined in [model.gpp:8](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/model.gpp#L8).
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class ValidationError</code></p>
+</div>
+<div class="api-declaration-members">
+<p><strong>Fields</strong></p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Errors</code></td>
+<td><code>map[string][]string</code></td>
+<td>Errors maps each invalid field name to its validation messages.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Add(field string, message string)</code></p>
+<div class="api-signature-description">
+<p>Add appends a validation message for field.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func IsEmpty() bool</code></p>
+<div class="api-signature-description">
+<p>IsEmpty reports whether any validation messages have been added.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Error() string</code></p>
+<div class="api-signature-description">
+<p>Error formats the field validation messages as an error string.</p>
+</div>
+</div>
+</div>
+</div>
 
 ### Types
 
-#### `SQLExecutor`
-
-
-```gpp
-type SQLExecutor interface {
-	sql.Executor
-}
-```
-Defined in [executor.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/executor.gpp#L5).
+<div class="api-signature-entry">
+<p class="api-signature"><code>type SQLExecutor interface {<br>&nbsp;&nbsp;	sql.Executor<br>&nbsp;&nbsp;}</code></p>
+</div>
 
 ### Functions
 
-#### `AllModel`
+<div class="api-signature-entry">
+<p class="api-signature"><code>func AllModel[T any](exec SQLExecutor, sortBy string) ([]*T, error)</code></p>
+<div class="api-signature-description">
+<p>AllModel loads every model in ascending primary-key order or selected field order.</p>
+</div>
+</div>
 
+<div class="api-signature-entry">
+<p class="api-signature"><code>func FindModel[T any](exec SQLExecutor, id any) (*T, error)</code></p>
+<div class="api-signature-description">
+<p>FindModel loads one model by its inferred or annotated primary key.</p>
+</div>
+</div>
 
-```gpp
-func AllModel[T any](exec SQLExecutor, sortBy string) ([]*T, error)
-```
-Defined in [sql.gpp:532](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/sql.gpp#L532).
+<div class="api-signature-entry">
+<p class="api-signature"><code>func FirstModel[T any](exec SQLExecutor, sortBy string) (*T, error)</code></p>
+<div class="api-signature-description">
+<p>FirstModel loads the first model in ascending primary-key order or selected field order.</p>
+</div>
+</div>
 
-#### `FindModel`
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Get[T any](exec SQLExecutor, query string, args ...any) (*T, error)</code></p>
+<div class="api-signature-description">
+<p>Get runs a full SQL query and scans its first row into an ORM model.</p>
+</div>
+</div>
 
+<div class="api-signature-entry">
+<p class="api-signature"><code>func LastModel[T any](exec SQLExecutor, sortBy string) (*T, error)</code></p>
+<div class="api-signature-description">
+<p>LastModel loads the last model in descending primary-key order or selected field order.</p>
+</div>
+</div>
 
-```gpp
-func FindModel[T any](exec SQLExecutor, id any) (*T, error)
-```
-Defined in [sql.gpp:486](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/sql.gpp#L486).
+<div class="api-signature-entry">
+<p class="api-signature"><code>func PageModel[T any](exec SQLExecutor, limit int, afterID any) ([]*T, error)</code></p>
+<div class="api-signature-description">
+<p>PageModel loads models after the primary-key cursor, ordered by primary key.</p>
+</div>
+</div>
 
-#### `FirstModel`
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Select[T any](exec SQLExecutor, query string, args ...any) ([]*T, error)</code></p>
+<div class="api-signature-description">
+<p>Select runs a full SQL query and scans its rows into ORM models.</p>
+</div>
+</div>
 
-
-```gpp
-func FirstModel[T any](exec SQLExecutor, sortBy string) (*T, error)
-```
-Defined in [sql.gpp:588](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/sql.gpp#L588).
-
-#### `Get`
-
-
-```gpp
-func Get[T any](exec SQLExecutor, query string, args ...any) (*T, error)
-```
-Defined in [sql.gpp:304](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/sql.gpp#L304).
-
-#### `LastModel`
-
-
-```gpp
-func LastModel[T any](exec SQLExecutor, sortBy string) (*T, error)
-```
-Defined in [sql.gpp:592](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/sql.gpp#L592).
-
-#### `PageModel`
-
-
-```gpp
-func PageModel[T any](exec SQLExecutor, limit int, afterID any) ([]*T, error)
-```
-Defined in [sql.gpp:545](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/sql.gpp#L545).
-
-#### `Select`
-
-
-```gpp
-func Select[T any](exec SQLExecutor, query string, args ...any) ([]*T, error)
-```
-Defined in [sql.gpp:312](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/sql.gpp#L312).
-
-#### `TruncateModel`
-
-
-```gpp
-func TruncateModel[T any](exec SQLExecutor) error
-```
-Defined in [sql.gpp:596](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/sql.gpp#L596).
+<div class="api-signature-entry">
+<p class="api-signature"><code>func TruncateModel[T any](exec SQLExecutor) error</code></p>
+<div class="api-signature-description">
+<p>TruncateModel deletes every row from the model table without per-instance hooks.</p>
+</div>
+</div>
 
 ### Annotations
 
-#### `Column`
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Column(name string) on field</code></p>
+<div class="api-signature-description">
+<p>Column overrides a field's default snake_case column name.</p>
+</div>
+</div>
 
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Ignore() on field</code></p>
+<div class="api-signature-description">
+<p>Ignore excludes a field from persistence.</p>
+</div>
+</div>
 
-```gpp
-annotation Column(name string) on field
-```
-Defined in [annotations.gpp:3](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/annotations.gpp#L3).
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation PK() on field</code></p>
+<div class="api-signature-description">
+<p>PK marks a primary key. Fields named Id or ID are primary keys by default.</p>
+</div>
+</div>
 
-#### `Ignore`
-
-
-```gpp
-annotation Ignore() on field
-```
-Defined in [annotations.gpp:3](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/annotations.gpp#L3).
-
-#### `PK`
-
-
-```gpp
-annotation PK() on field
-```
-Defined in [annotations.gpp:3](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/annotations.gpp#L3).
-
-#### `Table`
-
-
-```gpp
-annotation Table(name string) on class
-```
-Defined in [annotations.gpp:3](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/orm/annotations.gpp#L3).
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Table(name string) on class</code></p>
+<div class="api-signature-description">
+<p>Table overrides the model's default snake_case class name; schema-qualified names are allowed.</p>
+</div>
+</div>
 
 <!-- generated-library-api:end -->
 ## Further reading

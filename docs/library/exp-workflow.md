@@ -65,46 +65,21 @@ The queue runs `generate-report`, checkpoints the new state, then runs
 queue acknowledges it. The report ID, recipient, and current state are
 serialized with the message, so unfinished work can resume after a restart.
 
-## Branches, waits, and retries
+## Branches and waits
 
-- `_states()` declares valid states; the first entry is the initial state.
-  Mark the terminal state with `Terminal: true`. A state can override queue
-  retries with `Retries` and `HasRetries: true`.
-- `_transitions()` maps a `(From, On)` state and event pair to a target state.
-  Each pair must be unique.
-- `_waits()` pauses a state until the named signal arrives. A wait can also set
-  a positive `Timeout` and `TimeoutEvent`; that event follows an ordinary
-  transition. The worker is free to process other messages while this one
-  waits.
-- `_execute(state)` runs one state's action and returns its event. The runtime
-  checkpoints the new state before dispatching the next action.
-
-The queue starts automatically. `PushID` returns the durable ID needed by
-`Signal`; `Drain(timeout)` waits for active work to finish. See the
-[queue guide](./exp-queue) for retries, dead letters, priorities, and shutdown.
-
-## Durability
-
-The queue syncs each successful transition and the updated serialized message
-before running the next state. A process restart resumes at the last checkpoint.
-Delivery is at least once: if a process fails after an external side effect but
-before its checkpoint is synced, the state may run again. Make actions safe to
-retry or use idempotency keys for external operations.
+State definitions, transitions, waits, and per-state retry overrides are
+explained beside their declarations in the API reference. Use `PushID` to get
+the ID required by `Signal`; the worker continues processing other messages
+while a workflow waits.
 
 Workflow state and event names, plus serialized fields, must remain compatible
-while queued messages may still need to resume. The queue is single-process;
-do not open the same queue file from multiple processes or queue instances.
+while queued messages may still need to resume. Delivery is at least once, so
+make external side effects safe to repeat. The queue is single-process; see the
+[queue guide](./exp-queue) for retry, dead-letter, and shutdown behavior.
 
 Run the [workflow example](https://github.com/telgatech/gpp/blob/main/build/examples/workflow.gpp)
-with `seed` to see its sample orders. Its steps finish quickly, so interrupting
-it manually is not a reliable way to observe crash recovery. The test simulates
-a worker-process crash after durable checkpoints, then restarts the queue from
-the same file and verifies that the workflow resumes:
-
-```sh
-gpp run examples/workflow.gpp -- seed
-gpp test tests/workflow.gpp
-```
+with `seed` to see its sample orders. The [queue specification](/reference/specifications/std.exp.queue)
+describes durable log recovery.
 
 <!-- generated-library-api:start -->
 
@@ -114,98 +89,168 @@ Generated from the bundled source for `gpp/exp/workflow`. This section lists exp
 
 ### Classes
 
-#### `Message`
-
-Message adds durable state-machine execution to a serializable queue message.
-
-
-```gpp
-class Message : queue.Message
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `CurrentState` | `string` |  |
-
-Defined in [workflow.gpp:41](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/exp/workflow/workflow.gpp#L41).
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class Message : queue.Message</code></p>
+<div class="api-declaration-description">
+<p>Message adds durable state-machine execution to a serializable queue message.
+Each successful transition is checkpointed before the next state runs; work
+may execute again after a crash before a checkpoint is synced.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Fields</strong></p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>CurrentState</code></td>
+<td><code>string</code></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
 
 ### Types
 
-#### `State`
+<div class="api-declaration-card api-struct-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>struct State</code></p>
+<div class="api-declaration-description">
+<p>State declares one state in a state machine. The first state is the initial
+state; terminal states acknowledge the message when their action succeeds.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Fields</strong></p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Name</code></td>
+<td><code>string</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Terminal</code></td>
+<td><code>bool</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Retries</code></td>
+<td><code>int</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>HasRetries</code></td>
+<td><code>bool</code></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
 
-State declares one state in a state machine.
+<div class="api-declaration-card api-struct-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>struct Transition</code></p>
+<div class="api-declaration-description">
+<p>Transition routes a state and its completed event to another state. Each
+From and On pair must be unique.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Fields</strong></p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>From</code></td>
+<td><code>string</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>On</code></td>
+<td><code>string</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>To</code></td>
+<td><code>string</code></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
 
-
-```gpp
-type State struct {
-	Name       string
-	Terminal   bool
-	Retries    int
-	HasRetries bool
-}
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `Name` | `string` |  |
-| `Terminal` | `bool` |  |
-| `Retries` | `int` |  |
-| `HasRetries` | `bool` |  |
-
-Defined in [workflow.gpp:11](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/exp/workflow/workflow.gpp#L11).
-
-#### `Transition`
-
-Transition routes a state and its completed event to another state.
-
-
-```gpp
-type Transition struct {
-	From string
-	On   string
-	To   string
-}
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `From` | `string` |  |
-| `On` | `string` |  |
-| `To` | `string` |  |
-
-Defined in [workflow.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/exp/workflow/workflow.gpp#L19).
-
-#### `Wait`
-
-Wait pauses a state until its signal arrives or its timeout expires.
-
-
-```gpp
-type Wait struct {
-	State        string
-	Signal       string
-	Timeout      time.Duration
-	TimeoutEvent string
-	HasTimeout   bool
-}
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `State` | `string` |  |
-| `Signal` | `string` |  |
-| `Timeout` | `time.Duration` |  |
-| `TimeoutEvent` | `string` |  |
-| `HasTimeout` | `bool` |  |
-
-Defined in [workflow.gpp:26](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/exp/workflow/workflow.gpp#L26).
+<div class="api-declaration-card api-struct-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>struct Wait</code></p>
+<div class="api-declaration-description">
+<p>Wait pauses a state until its signal arrives or its positive timeout expires.
+On timeout, TimeoutEvent is dispatched through the ordinary transition table.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Fields</strong></p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>State</code></td>
+<td><code>string</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Signal</code></td>
+<td><code>string</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Timeout</code></td>
+<td><code>time.Duration</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>TimeoutEvent</code></td>
+<td><code>string</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>HasTimeout</code></td>
+<td><code>bool</code></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
 
 <!-- generated-library-api:end -->

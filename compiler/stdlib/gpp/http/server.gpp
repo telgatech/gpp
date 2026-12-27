@@ -1587,13 +1587,15 @@ type gppHTTPErrorData struct {
 }
 
 // Server runs an HTTP application with annotated routes, middleware hooks, and mounted routers.
+// A server handles its routes before registered mountables and serves matching
+// static files before handlers. Call Listen or Serve to start it.
 class Server {
 	HTTPServer *stdhttp.Server
-	// Name identifies this server in its log messages.
+	// Name identifies this server in compact log messages; combined log output omits it.
 	Name string
-	// Logger receives request access lines and server failure details. Nil prints only the startup message.
+	// Logger receives request access lines and server failures. Nil suppresses request and failure logs and prints only startup output.
 	Logger *log.Logger
-	// CombinedLogFormat writes access lines in Apache/Nginx Combined Log Format; false uses compact key-value lines.
+	// CombinedLogFormat writes Apache/Nginx Combined Log Format; false uses compact key-value access lines.
 	CombinedLogFormat bool
 	// BaseURL optionally sets the canonical public origin used to generate absolute links.
 	BaseURL string
@@ -1601,8 +1603,11 @@ class Server {
 	Template *htmltemplate.Template
 	// TemplateFiles are parsed on every request so edits appear without restarting the server. Use Template to reuse a pre-parsed set.
 	TemplateFiles []string
+	// PublicDir optionally serves a directory from the root URL before handlers and routes.
 	PublicDir string
+	// DirListing enables directory listings for the PublicDir mount; disabled by default.
 	DirListing bool
+	// PublicCacheControl overrides the default public, max-age=300 policy for static files.
 	PublicCacheControl string
 	mounts []gppHTTPMount
 	accounts gppHTTPAccountsService
@@ -1613,7 +1618,8 @@ class Server {
 	templateWatchDone chan struct{}
 	templateWatchOnce *sync.Once
 
-	// Mount registers a router class at one or more host and path addresses.
+	// Mount registers a Mountable GPP class at one or more host and path addresses.
+	// Call it before Listen or Serve; each address may select a host and path prefix.
 	func Mount(router any, addresses ...string) error {
 		if this.HTTPServer != nil {
 			return fmt.Errorf("http: mount routers before Serve or Listen")
@@ -1691,10 +1697,12 @@ class Server {
 		return nil
 	}
 
+	// _beforeRequest runs before route handling for each request.
 	func _beforeRequest(ctx *Context) error @{std.Hook} {
 		return nil
 	}
 
+	// _handle runs before route dispatch; a written response stops routing, otherwise registered routes are tried.
 	func _handle(ctx *Context) error @{std.Hook} {
 		return nil
 	}
@@ -1703,14 +1711,18 @@ class Server {
 		return this.accounts
 	}
 
+	// _afterRequest runs after request handling.
 	func _afterRequest(ctx *Context) error @{std.Hook} {
 		return nil
 	}
 
+	// _oauthLogin maps a verified provider identity to an application account and session.
 	func _oauthLogin(ctx *Context, identity OAuthIdentity) error @{std.Hook} { return nil }
 
+	// _oauthLoginWithToken replaces _oauthLogin when the app needs provider tokens during sign-in.
 	func _oauthLoginWithToken(ctx *Context, identity OAuthIdentity, token OAuthToken) error @{std.Hook} { return nil }
 
+	// _oauthError receives provider failures for application logging or a customized response.
 	func _oauthError(ctx *Context, provider string, err error) @{std.Hook} {}
 
 	func _error(ctx *Context, code int, cause error) error @{std.Hook} {
@@ -1735,7 +1747,9 @@ class Server {
 		return nil
 	}
 
-	// Listen binds the configured TCP or Unix listeners and runs the server.
+	// Listen binds TCP listeners on port and optional IP addresses, or a Unix
+	// socket. Port zero selects an available port; multiple IP listeners share
+	// the selected port. Supplying both certFile and keyFile enables HTTPS on TCP.
 	func Listen(port int = 0, certFile string = "", keyFile string = "", ips []string = nil, unix string = "") error {
 		secure := certFile != "" || keyFile != ""
 		if secure && (certFile == "" || keyFile == "") {
@@ -1751,7 +1765,7 @@ class Server {
 		return this.serve(listeners, secure, certFile, keyFile)
 	}
 
-	// Serve runs the application using an existing listener.
+	// Serve runs the application using an existing plain listener.
 	func Serve(listener net.Listener) error {
 		return this.serve([]net.Listener{listener}, false, "", "")
 	}

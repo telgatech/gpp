@@ -10,7 +10,7 @@ The goal is to make the routine shape of a service easy to see and maintain. A r
 
 ## HTTP client
 
-The experimental HTTP client and Accounts service are provided by [`gpp/exp/http`](./exp-http). The `gpp/http` package documented here provides the server, request context, and annotations.
+The experimental HTTP client and Accounts service are provided by [`gpp/exp/http`](/library/exp-http). The `gpp/http` package documented here provides the server, request context, and annotations.
 
 ## Side by side: wire a service
 
@@ -86,114 +86,44 @@ return server.ListenAndServe()
 ```
 :::
 
-`Listen()` creates the listener and runs the server. Its optional `port` defaults to `0`, letting the operating system choose an available port; with multiple `ips`, the first listener chooses a free port and the others use that same port. `this.HTTPServer.Addr` contains the first listener address for lifecycle hooks such as `_afterListen()`. With no `ips` argument, it listens on all available local addresses. Pass an IP list to bind the same port on selected interfaces, or pass `unix` to bind a Unix-domain socket. Pass both `certFile` and `keyFile` to serve HTTPS directly; without them, `Listen` serves HTTP. Set the optional `Logger` field to a `*log.Logger` to receive request access lines, failure details, template reload errors, and the startup message. When `Logger` is nil, the server prints only its startup message to standard output; request and failure logs are suppressed, and the Go global logger is not used. By default, access lines use a compact key-value format such as `API: GET /users status=200 bytes=42 duration=3ms`. Set `CombinedLogFormat: true` to use Apache/Nginx Combined Log Format instead. Set the optional `Name` field to prefix compact log messages; Combined Log Format access lines omit the name so they remain compatible with log parsers. Configure the supplied logger without a prefix or flags for parser-ready Combined Log Format output. If the listener is bound to every interface, the startup message uses `http://localhost:8080` instead of an unspecified wildcard address.
+## Configure a listener
 
-Set the server's `BaseURL` to its canonical public origin when the app needs
-absolute links, such as verification and recovery links from a mounted Accounts
-service. It must be an absolute HTTP or HTTPS URL; the server passes it to each
-request context, so mountables use the same configured origin.
+Use `Listen` with a TCP port, selected IP addresses, or a Unix socket. Supplying
+both certificate paths enables HTTPS; use `Serve` or `ServeTLS` for an existing
+listener. The API reference documents listener options and server fields.
 
 ```gpp
 app.Listen(8443, certFile: "server.crt", keyFile: "server.key")
-```
-
-GPP loads the certificate and key, enforces TLS 1.2 or newer, and logs an HTTPS address. `Serve(listener)` accepts a plain listener; use `ServeTLS(listener)` when you have already wrapped a listener with Go's `tls.NewListener` and need custom TLS configuration. Certificate renewal and automatic certificate provisioning remain the deployment's responsibility.
-
-Choose one listener configuration per server. To bind multiple interfaces to
-the same port, pass an IP list:
-
-```gpp
 app.Listen(8080, ips: string["127.0.0.1", "192.168.1.10"])
-```
-
-To use a Unix socket, pass `unix` instead; it cannot be combined with `ips` or HTTPS certificate arguments:
-
-```gpp
 app.Listen(unix: "./app.sock")
 ```
 
-Static files are checked before `_handle(ctx)` and route dispatch, regardless of whether they come from `PublicDir` or an `http.Files` annotation. A matching GET or HEAD file is served first; directory requests serve `index.html`, or `index.htm` when `index.html` is absent. Directory listings are disabled by default, so a directory without an index falls through to the handler and then registered routes. Set `DirListing: true` on the server or on an `http.Files` annotation to enable listings for that mount. Static responses use `Cache-Control: public, max-age=300` by default, retain `FileServer` conditional caching, and use gzip for compressible content when requested. Range responses are not compressed.
+Set `BaseURL` when handlers or mountables need canonical absolute links. Static
+files can be served from `PublicDir` or mounted with `http.Files`.
 
-Set the inherited `PublicDir` field to serve a directory from `/` without route annotations:
+## Limit a route
 
-```gpp
-AppServer(PublicDir: "./public").Listen(8080)
-```
-
-Use `AppServer(PublicDir: "./public", DirListing: true)` to enable directory listings for the root mount.
-
-Set `PublicCacheControl` to override the cache policy for static files. For fingerprinted assets, for example, use a longer policy such as `public, max-age=31536000, immutable`. For application routes, `http.CacheControl(policy)` sets a response policy on a method; a class-level annotation provides the default for its routes, and a method-level annotation overrides it. Use `http.CacheControl("no-store")` for private responses and one-time secrets.
-
-`http.RateLimit(requests, window)` uses a token bucket keyed by the connected client's IP address. A server-class annotation sets one shared per-IP budget across requests to the server; a mountable-class annotation sets another budget across that router; a method annotation adds a separate per-route budget. These limits stack. The bucket starts with `requests` tokens and refills at `requests/window`; rejected requests receive `429 Too Many Requests` and a `Retry-After` header.
+Class and method limits stack, so a server can set a broad budget and a handler
+can add a tighter limit:
 
 ```gpp
 class App : http.Server @{http.RateLimit(600, time.Minute)} {
     func SignIn(ctx *http.Context) error @{http.POST("/signin"), http.RateLimit(5, time.Minute)} {
-        // Handle sign-in.
-        return nil
+        return ctx.Text(200, "signed in")
     }
 }
 ```
 
-The default limiter is in-process and keeps a bounded set of buckets; process restarts reset it, and separate instances do not share state. Behind a reverse proxy, all clients may appear to have the proxy's IP, because GPP does not trust `X-Forwarded-For` automatically. Use a trusted proxy's rate limiter for broad traffic protection and limits that must span instances.
+The API reference documents rate-limit scope and behavior. Keep deployment-wide
+limits at a trusted proxy when requests can reach multiple server processes.
 
-Use `http.Files(path, directory)` annotations when files should live under specific URL prefixes or when you need multiple static mounts. These mounts use the same precedence and cache/compression behavior as `PublicDir`; pass `DirListing: true` to enable listing for one mount.
+## HTTP annotations
 
-The annotations set the URL prefix, static-file mount, OpenAPI document, and Swagger UI. `GET`, `POST`, `PUT`, `PATCH`, and `DELETE` annotations attach routes to methods; the handler still receives a normal request context and can return ordinary Go errors.
-
-**The two API-documentation annotations do a lot of work.** `http.OpenAPI` generates an OpenAPI 3.0.3 document for routes with JSON request or response contracts; `http.Swagger` serves the bundled UI and connects it to that document. Put these annotations on a server class to document routes declared there, or on a mountable class to document that route group. A mountable's docs paths are relative to its mount path, and its document contains that group's routes. Open the UI, choose an operation, and use its **Try it out** control to send a request to the running API and inspect the response.
-
-## HTTP annotation catalog
-
-These are the annotations declared by `gpp/http`. They replace mux registration, static-file wiring, or API-documentation plumbing with metadata beside the server and its methods. Listener addresses are arguments to `Listen`.
-
-| Annotation | Applies to | What it configures | Ceremony it removes |
-| --- | --- | --- | --- |
-| `http.Prefix(path)` | Server or mountable class | Prefix for its routes | Keeps a common `/api` or `/v1` prefix out of every route declaration. |
-| `http.Mountable` | Class | Marks a class as eligible for `Server.Mount`. | Makes the class's annotated routes available as a reusable module. |
-| `http.GET(path)` | Handler method | GET route | Replaces explicit mux registration and keeps the route next to its handler. |
-| `http.POST(path)` | Handler method | POST route | Same route-to-method declaration for writes and submissions. |
-| `http.PUT(path)` | Handler method | PUT route | Same route-to-method declaration for full updates. |
-| `http.PATCH(path)` | Handler method | PATCH route | Same route-to-method declaration for partial updates. |
-| `http.DELETE(path)` | Handler method | DELETE route | Same route-to-method declaration for deletes. |
-| `http.Title(text)` | Handler method | Human-readable route title | Adds a display title to route metadata and to built-in Accounts navigation for subclass routes. |
-| `http.Description(text)` | Handler method | Human-readable route description | Describes the route in generated documentation and built-in Accounts navigation. |
-| `http.Path(name = "")` | Handler parameter | Binds a route wildcard; defaults to the parameter name. | Avoids a separate `ctx.Param` lookup and string conversion. |
-| `http.Query(name = "")` | Handler parameter | Binds query values; defaults to the parameter name. | Avoids manual query lookup and scalar parsing. |
-| `http.Body` | Handler parameter | Binds a JSON or form request body into a typed parameter. | Avoids creating and populating a request object inside the handler. |
-| `http.WebSocket(path)` | Handler method | WebSocket endpoint that handles a GET upgrade | Sends each connection to the annotated handler method. |
-| `http.SSE` | Handler method | Optional Server-Sent Events marker | Documents that a GET handler writes an event stream through `ctx.SSE`; it has no routing effect. |
-| `http.Files(path, dir, DirListing = false)` | Server class | Static-file mount | Replaces manual `FileServer` and `StripPrefix` registration; listings are opt-in. |
-| `http.Blog(contentDir, title = "Blog", baseURL = "", stylesheet = "", pageSize = 10)` | Mountable route group | Markdown blog routes and content directory | Builds post, author, tag, search, and sitemap pages from Markdown files. |
-| `http.OpenAPI(path)` | Server or mountable class | Generated OpenAPI endpoint; defaults to `/openapi.json` under that class's route prefix | Avoids maintaining a separate API description and serving handler. |
-| `http.Swagger(path)` | Server or mountable class | Bundled Swagger UI; defaults to `/swagger` under that class's route prefix | Avoids adding Swagger assets, page setup, and spec-loading code. Requires `http.OpenAPI` on the same class. |
-| `http.OAuth(options...)` | Server class | OAuth/OIDC provider login and callback routes | Replaces hand-written protocol routes and state/token-exchange plumbing; the app still chooses its user and session behavior. |
-| `http.Auth(roles...)` | Server class or handler | Requires sign-in; optionally checks one of several roles | Enforces account and role policy through a mounted `gpp/exp/http.Accounts` service. |
-
-`http.Auth` is enforced by the router when a `gpp/exp/http.Accounts` service is mounted:
-
-```gpp
-@{http.Auth}
-class App : http.Server {
-	@{http.GET("/account")}
-	func Account(ctx *http.Context) error {
-		return ctx.JSON(ctx.Account)
-	}
-}
-```
-
-`@{http.Auth}` requires a signed-in account. `@{http.Auth("admin")}` also checks
-the `admin` role. `@{http.Auth("admin", "editor")}` allows either role. Mount
-`gpp/exp/http.Accounts` on the same server; startup fails if a
-protected route has no account service. A method-level `http.Auth` replaces any
-class-level role list for that method. There are no `http.NoAuth` or
-`http.Role` annotations. On authenticated routes, `ctx.Session` exposes the
-current session's `CreatedAt` and `ExpiresAt` timestamps without exposing its
-cookie token. `ctx.Account.Roles` lists roles loaded from the configured
-Accounts role table, and `ctx.Account.HasRole("admin")` checks that list inside
-a handler. Custom `_authorize` policies can grant domain-specific access that
-does not appear in `Roles`. See [Accounts](#accounts) for sign-up, sessions, and
-role policy.
+Use annotations to declare routes, parameter bindings, response policies, and
+optional integrations beside the server class and its handlers. The generated
+API reference below lists every annotation and its behavior. The dedicated
+[Markdown blog](/library/http/markdown-blog), [OpenAPI and Swagger](/library/http/openapi-swagger),
+and [OAuth and OIDC](/library/http/oauth-oidc) pages cover those integrations.
 
 ## Bind handler parameters
 
@@ -223,18 +153,8 @@ class App : http.Server {
 }
 ```
 
-The source name for `http.Path` must match a wildcard in the route, such as
-`http.Path("user_id")` for `/{user_id}`. Path values are required and converted
-to the declared parameter type. A missing query value remains its Go zero value
-(or nil for a pointer); repeated query
-values can bind to slice parameters. A body parameter uses the same content-type
-selection as `Context.Bind`: JSON and URL encoded or multipart forms are
-supported, with a 1 MiB body limit. Invalid values and malformed bodies are
-reported through the server's error handler with status 400. Each non-context
-handler parameter must have exactly one of these binding annotations.
-
-Use `Context.Bind`, `BindQuery`, `BindJSON`, or `BindForm` when the handler needs
-to choose or inspect binding behavior manually.
+Parameter conversion, content types, and binding errors are documented in the
+`Path`, `Query`, and `Body` annotation and `Context.Bind` references.
 
 ## Routing and request context
 
@@ -272,10 +192,8 @@ class App : http.Server {
 }
 ```
 
-`Write(data, event = "", id *string = nil, retryMS *int = nil)` requires the
-data string. Pass nil to omit an ID or retry field; pass a pointer to an empty
-ID to reset the client's last event ID. A retry delay below zero is rejected.
 SSE is normally a GET endpoint for browser `EventSource` clients. See the
+See the
 [Server-Sent Events specification](/reference/specifications/std.http.sse)
 and [runnable example](/examples/sse-gpp).
 
@@ -304,16 +222,10 @@ class App : http.Server {
 }
 ```
 
-`ctx.Conn` is the underlying `*websocket.Conn`. The `gpp/http` package adds
-`Read(&message)` and `Write(message)` extensions for strings; the native
-`Read([]byte)` and `Write([]byte)` methods remain available for byte I/O and
-return `(n, error)`. Use `websocket.Message.Receive` or `Send` directly when
-you need whole binary messages. The framework closes the connection when the
-handler returns. Each connection runs the method independently, so local
-variables are not shared; mutable fields on the server
-instance are shared and need synchronization. Store sockets in application
-state only when other handlers or background work need to reach them, such as
-for broadcasts.
+The framework closes the connection when the handler returns. Each connection
+runs independently, so local variables are not shared; mutable fields on the
+server instance are shared and need synchronization. The API reference lists
+the string extensions; use the underlying WebSocket package for binary frames.
 
 WebSocket support uses `golang.org/x/net/websocket`; `gpp build` and `gpp run`
 resolve this generated Go dependency through Go modules. HTTP response helpers
@@ -338,7 +250,8 @@ class App : http.Server @{http.Prefix("/api")} {
 }
 ```
 
-The context provides `Write`, `Text`, `JSON`, `HTML`, `Respond`, and `Redirect` response helpers. Use `Write` for binary or other custom response bodies; it takes the status, body bytes, and content type and updates the response state for the server. Add response fields to `ctx.Data` and return without writing to let the server call `Respond()` automatically. A matching registered view can render a static page even when no route is declared for it. `Respond(status, data)` negotiates HTML or JSON from the request's `Accept` header, so one route can serve a template to browsers and JSON to API clients:
+The context can return a fixed representation with `Text`, `JSON`, or `HTML`,
+or negotiate HTML and JSON with `Respond`:
 
 ```gpp
 func Download(ctx *http.Context) error @{http.GET("/download")} {
@@ -355,7 +268,8 @@ func Profile(ctx *http.Context) error @{http.GET("/profile")} {
 }
 ```
 
-`text/html` or `text/*` selects `HTML` using the request path as its template key. JSON is selected when the header is missing, accepts `application/json`, `application/*`, or `*/*`, or gives JSON the higher quality value. JSON wins ties. If neither format is acceptable, `Respond` sends `406 Not Acceptable`. It adds `Vary: Accept` so caches keep the negotiated responses separate. Use `JSON` or `HTML` directly when the route should always return one format. `Context` retains `Request` and `Response` for code that needs the full `net/http` API. `PublicDir` serves matching files from `/`; `Files(path, directory)` mounts a directory under a specific URL prefix. Both are checked before app handlers, while `Prefix(path)` applies a common path prefix to application routes.
+The API reference documents response negotiation and status behavior. `Context`
+also exposes the underlying request and response writer for standard Go APIs.
 
 Use `ctx.Flash(kind, value)` before a redirect to set a short-lived, one-time
 message cookie for a toast on the next page. The kind selects its style, such
@@ -411,8 +325,6 @@ class App : http.Server {
 	}
 }
 ```
-
-`Context.Bind` chooses query binding for `GET` and `HEAD`, JSON binding for JSON request bodies, and form binding for URL encoded or multipart form bodies. JSON and form bodies are limited to 1 MiB. Use `BindQuery`, `BindJSON`, or `BindForm` when a handler should select the source explicitly. Native Go struct targets can use `query:"..."` and `form:"..."` tags; both also honor `json:"..."` as a fallback. GPP class fields use the lower-camel field name. Repeated values bind to slice fields. Binding errors are returned to the handler, and application validation remains explicit.
 
 Binding failures are wrapped in `http.BindError`, which keeps the original error available through `Unwrap`. Catch it separately from persistence or application errors when they need different responses:
 
@@ -512,7 +424,7 @@ connections keep the server span open for the lifetime of the connection.
 
 ## Accounts
 
-The mountable Accounts service is experimental and lives in [`gpp/exp/http`](./exp-http). It works with this package’s `http.Server`, `http.Context`, and `http.Auth` annotation. See the [Accounts guide](./exp-http#accounts) for setup and hooks.
+The mountable Accounts service is experimental and lives in [`gpp/exp/http`](/library/exp-http). It works with this package’s `http.Server`, `http.Context`, and `http.Auth` annotation. See the [Accounts guide](/library/exp-http#accounts) for setup and hooks.
 
 ## Templates and error pages
 
@@ -608,649 +520,679 @@ Generated from the bundled source for `gpp/http`. This section lists exported de
 
 ### Classes
 
-#### `Account`
-
-Account is the authenticated identity shared by the HTTP server and account services.
-
-
-```gpp
-class Account
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `ID` | `string` |  |
-| `Email` | `string` |  |
-| `SignupType` | `string` |  |
-| `Verified` | `bool` |  |
-| `Roles` | `[]string` |  |
-
-
-**Methods**
-
-- `func HasRole(role string) bool`
-
-Defined in [context.gpp:35](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/context.gpp#L35).
-
-#### `BindError`
-
-BindError wraps a request binding failure while preserving its cause.
-
-
-```gpp
-class BindError
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `Cause` | `error` |  |
-
-
-**Methods**
-
-- `func Error() string`
-- `func Unwrap() error`
-
-Defined in [context.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/context.gpp#L19).
-
-#### `Blog`
-
-Blog is a mountable Markdown blog route group.
-
-
-```gpp
-class Blog
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `ContentDir` | `string` |  |
-| `Title` | `string` |  |
-| `BaseURL` | `string` |  |
-| `Stylesheet` | `string` |  |
-| `PageSize` | `int` |  |
-
-
-**Methods**
-
-- `func init(contentDir string, title string = "Blog", baseURL string = "", stylesheet string = "", pageSize int = 10)`
-
-Defined in [blog.gpp:24](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/blog.gpp#L24).
-
-#### `Context`
-
-Context provides request data and response helpers to an HTTP handler.
-
-
-```gpp
-class Context
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `Response` | `stdhttp.ResponseWriter` |  |
-| `Request` | `*stdhttp.Request` |  |
-| `BaseURL` | `string` | BaseURL is the optional canonical public origin configured on the hosting Server. |
-| `Values` | `map[string]any` |  |
-| `Data` | `map[string]any` |  |
-| `Status` | `int` |  |
-| `Written` | `bool` |  |
-| `Conn` | `*websocket.Conn` |  |
-| `SSE` | `*SSEStream` |  |
-| `TemplateScope` | `string` |  |
-| `Templates` | `*htmltemplate.Template` |  |
-| `Account` | `*Account` |  |
-| `Session` | `*Session` |  |
-| `CSRFToken` | `string` |  |
-
-
-**Methods**
-
-- `func Set(name string, value any)` — Set stores a value for use by other handlers during the same request.
-- `func Get(name string) any` — Get returns a value previously stored on this request context.
-- `func Flash(kind string, value string) error` — Flash sets a short-lived, one-time cookie for a template to display after a redirect.
-The kind selects the toast style; values are plain text, never secrets.
-- `func Param(name string) string` — Param returns the named wildcard path value for this request.
-- `func Query(name string) string` — Query returns the first URL query value with the given name.
-- `func Bind(target any) error` — Bind decodes the request body according to its Content-Type.
-- `func BindQuery(target any) error`
-- `func BindJSON(target any) error` — BindJSON decodes a JSON request body into target.
-- `func BindForm(target any) error` — BindForm decodes form fields into target.
-- `func Write(status int, body []byte, contentType string) error` — Write sends a response body with the given status and content type.
-- `func Text(value string) error` — Text writes value as a plain-text response with status 200.
-- `func Text(status int, value string) error`
-- `func JSON(value any) error` — JSON encodes value as a JSON response with status 200.
-- `func JSON(status int, value any) error`
-- `func Respond(status int, data any) error` — Respond negotiates HTML or JSON from the request's Accept header. JSON is
-the default when either format is acceptable; unsupported formats get 406.
-- `func Respond() error` — Respond writes the context's data using the negotiated response format.
-The server calls this automatically when a handler returns without writing.
-- `func HTML(status int = 200, data any = nil, key string = "") error` — HTML renders a template as an HTML response. An empty key uses the request path.
-- `func Template(status int = 200, data any = nil, key string = "") error`
-- `func Redirect(url string, status int)` — Redirect sends the client to url using the supplied HTTP status code.
-
-Defined in [context.gpp:59](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/context.gpp#L59).
-
-#### `OAuthIdentity`
-
-
-```gpp
-class OAuthIdentity
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `Provider` | `string` |  |
-| `ID` | `string` |  |
-| `Email` | `string` |  |
-| `Name` | `string` |  |
-| `Picture` | `string` |  |
-| `EmailVerified` | `bool` |  |
-| `Claims` | `map[string]any` |  |
-
-Defined in [oauth.gpp:31](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/oauth.gpp#L31).
-
-#### `OAuthToken`
-
-
-```gpp
-class OAuthToken
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `AccessToken` | `string` |  |
-| `RefreshToken` | `string` |  |
-| `TokenType` | `string` |  |
-| `Expiry` | `time.Time` |  |
-| `Scopes` | `[]string` |  |
-
-Defined in [oauth.gpp:41](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/oauth.gpp#L41).
-
-#### `Server`
-
-Server runs an HTTP application with annotated routes, middleware hooks, and mounted routers.
-
-
-```gpp
-class Server
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `HTTPServer` | `*stdhttp.Server` |  |
-| `Name` | `string` | Name identifies this server in its log messages. |
-| `Logger` | `*log.Logger` | Logger receives request access lines and server failure details. Nil prints only the startup message. |
-| `CombinedLogFormat` | `bool` | CombinedLogFormat writes access lines in Apache/Nginx Combined Log Format; false uses compact key-value lines. |
-| `BaseURL` | `string` | BaseURL optionally sets the canonical public origin used to generate absolute links. |
-| `Template` | `*htmltemplate.Template` | Template is the html/template set used by Context.HTML. Parse named views into it before serving. |
-| `TemplateFiles` | `[]string` | TemplateFiles are parsed on every request so edits appear without restarting the server. Use Template to reuse a pre-parsed set. |
-| `PublicDir` | `string` |  |
-| `DirListing` | `bool` |  |
-| `PublicCacheControl` | `string` |  |
-
-
-**Methods**
-
-- `func Mount(router any, addresses ...string) error` — Mount registers a router class at one or more host and path addresses.
-- `func Listen(port int = 0, certFile string = "", keyFile string = "", ips []string = nil, unix string = "") error` — Listen binds the configured TCP or Unix listeners and runs the server.
-- `func Serve(listener net.Listener) error` — Serve runs the application using an existing listener.
-- `func ServeTLS(listener net.Listener) error` — ServeTLS runs the application on an existing TLS listener.
-- `func Shutdown(ctx context.Context) error` — Shutdown gracefully stops the server and runs its shutdown hooks.
-
-Defined in [server.gpp:1589](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/server.gpp#L1589).
-
-#### `Session`
-
-Session describes the authenticated session without exposing its cookie token.
-
-
-```gpp
-class Session
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `CreatedAt` | `time.Time` |  |
-| `ExpiresAt` | `time.Time` |  |
-| `SetupOnly` | `bool` |  |
-| `Bearer` | `bool` |  |
-
-Defined in [context.gpp:51](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/context.gpp#L51).
-
-#### `SSEStream`
-
-SSEStream writes server-sent events to the current HTTP response.
-
-
-```gpp
-class SSEStream
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `Context` | `*Context` |  |
-| `Started` | `bool` |  |
-
-
-**Methods**
-
-- `func Write(data string, event string = "", id *string = nil, retryMS *int = nil) error` — Write sends one event and flushes it so the client can receive it immediately.
-
-Defined in [sse.gpp:11](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/sse.gpp#L11).
-
-### Types
-
-#### `BlogPage`
-
-BlogPage is the data passed to a custom HTML template for a blog route.
-
-
-```gpp
-type BlogPage struct {
-	Kind         string
-	BasePath     string
-	BaseURL      string
-	SiteTitle    string
-	Stylesheet   string
-	Title        string
-	Description  string
-	CanonicalURL string
-	Query        string
-	Post         *BlogPost
-	Posts        []BlogPostSummary
-	Page         int
-	PageSize     int
-	Total        int
-	PreviousURL  string
-	NextURL      string
-}
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `Kind` | `string` |  |
-| `BasePath` | `string` |  |
-| `BaseURL` | `string` |  |
-| `SiteTitle` | `string` |  |
-| `Stylesheet` | `string` |  |
-| `Title` | `string` |  |
-| `Description` | `string` |  |
-| `CanonicalURL` | `string` |  |
-| `Query` | `string` |  |
-| `Post` | `*BlogPost` |  |
-| `Posts` | `[]BlogPostSummary` |  |
-| `Page` | `int` |  |
-| `PageSize` | `int` |  |
-| `Total` | `int` |  |
-| `PreviousURL` | `string` |  |
-| `NextURL` | `string` |  |
-
-Defined in [blog.gpp:87](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/blog.gpp#L87).
-
-#### `BlogPost`
-
-BlogPost is the public data for a rendered blog article.
-
-
-```gpp
-type BlogPost struct {
-	Title       string
-	Date        string
-	Slug        string
-	Author      string
-	AuthorURL   string
-	Tags        []BlogTag
-	Description string
-	Image       string
-	ImageAlt    string
-	Body        htmltemplate.HTML
-}
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `Title` | `string` |  |
-| `Date` | `string` |  |
-| `Slug` | `string` |  |
-| `Author` | `string` |  |
-| `AuthorURL` | `string` |  |
-| `Tags` | `[]BlogTag` |  |
-| `Description` | `string` |  |
-| `Image` | `string` |  |
-| `ImageAlt` | `string` |  |
-| `Body` | `htmltemplate.HTML` |  |
-
-Defined in [blog.gpp:107](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/blog.gpp#L107).
-
-#### `BlogPostSummary`
-
-BlogPostSummary is a post entry used in blog indexes and archives.
-
-
-```gpp
-type BlogPostSummary struct {
-	Title       string
-	URL         string
-	Date        string
-	Author      string
-	AuthorURL   string
-	Tags        []BlogTag
-	Description string
-	Image       string
-	ImageAlt    string
-}
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `Title` | `string` |  |
-| `URL` | `string` |  |
-| `Date` | `string` |  |
-| `Author` | `string` |  |
-| `AuthorURL` | `string` |  |
-| `Tags` | `[]BlogTag` |  |
-| `Description` | `string` |  |
-| `Image` | `string` |  |
-| `ImageAlt` | `string` |  |
-
-Defined in [blog.gpp:121](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/blog.gpp#L121).
-
-#### `BlogTag`
-
-BlogTag is a tag label and its archive URL.
-
-
-```gpp
-type BlogTag struct {
-	Name string
-	URL  string
-}
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `Name` | `string` |  |
-| `URL` | `string` |  |
-
-Defined in [blog.gpp:134](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/blog.gpp#L134).
-
-### Enums
-
-#### `OAuthProvider`
-
-
-```gpp
-enum OAuthProvider string
-```
-
-**Values**
-
-- `Google = "google"`
-- `Facebook = "facebook"`
-- `GitHub = "github"`
-- `Microsoft = "microsoft"`
-- `Apple = "apple"`
-
-Defined in [oauth.gpp:23](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/oauth.gpp#L23).
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class Account</code></p>
+<div class="api-declaration-description">
+<p>Account is the authenticated identity shared by the HTTP server and account services.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Fields</strong></p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ID</code></td>
+<td><code>string</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Email</code></td>
+<td><code>string</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>SignupType</code></td>
+<td><code>string</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Verified</code></td>
+<td><code>bool</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Roles</code></td>
+<td><code>[]string</code></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func HasRole(role string) bool</code></p>
+<div class="api-signature-description">
+<p>HasRole reports whether the account has the named role.</p>
+</div>
+</div>
+</div>
+</div>
+
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class BindError</code></p>
+<div class="api-declaration-description">
+<p>BindError wraps a request binding failure while preserving its cause.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Fields</strong></p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Cause</code></td>
+<td><code>error</code></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Error() string</code></p>
+<div class="api-signature-description">
+<p>Error formats the binding failure and its cause.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Unwrap() error</code></p>
+<div class="api-signature-description">
+<p>Unwrap returns the original request binding cause.</p>
+</div>
+</div>
+</div>
+</div>
+
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class Context</code></p>
+<div class="api-declaration-description">
+<p>Context provides request data and response helpers to an HTTP handler.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Fields</strong></p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Response</code></td>
+<td><code>stdhttp.ResponseWriter</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Request</code></td>
+<td><code>*stdhttp.Request</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>BaseURL</code></td>
+<td><code>string</code></td>
+<td>BaseURL is the optional canonical public origin configured on the hosting Server.</td>
+</tr>
+<tr>
+<td><code>Values</code></td>
+<td><code>map[string]any</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Data</code></td>
+<td><code>map[string]any</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Status</code></td>
+<td><code>int</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Written</code></td>
+<td><code>bool</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Conn</code></td>
+<td><code>*websocket.Conn</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>SSE</code></td>
+<td><code>*SSEStream</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>TemplateScope</code></td>
+<td><code>string</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Templates</code></td>
+<td><code>*htmltemplate.Template</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Account</code></td>
+<td><code>*Account</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Session</code></td>
+<td><code>*Session</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>CSRFToken</code></td>
+<td><code>string</code></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Set(name string, value any)</code></p>
+<div class="api-signature-description">
+<p>Set stores a value for use by other handlers during the same request.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Get(name string) any</code></p>
+<div class="api-signature-description">
+<p>Get returns a value previously stored on this request context.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Flash(kind string, value string) error</code></p>
+<div class="api-signature-description">
+<p>Flash sets a short-lived, one-time cookie for a template to display after a redirect.
+The kind selects the toast style; values are plain text, never secrets.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Param(name string) string</code></p>
+<div class="api-signature-description">
+<p>Param returns the named wildcard path value for this request.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Query(name string) string</code></p>
+<div class="api-signature-description">
+<p>Query returns the first URL query value with the given name.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Bind(target any) error</code></p>
+<div class="api-signature-description">
+<p>Bind decodes GET and HEAD query values, JSON bodies, or URL-encoded and
+multipart form bodies according to the request. JSON and form bodies are
+limited to 1 MiB; failures are wrapped in BindError.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func BindQuery(target any) error</code></p>
+<div class="api-signature-description">
+<p>BindQuery decodes URL query values into target. Repeated values can bind to slices.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func BindJSON(target any) error</code></p>
+<div class="api-signature-description">
+<p>BindJSON decodes a JSON request body into target, limited to 1 MiB.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func BindForm(target any) error</code></p>
+<div class="api-signature-description">
+<p>BindForm decodes URL-encoded or multipart form fields into target, limited to 1 MiB.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Write(status int, body []byte, contentType string) error</code></p>
+<div class="api-signature-description">
+<p>Write sends a response body with the given status and content type.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Text(value string) error</code></p>
+<div class="api-signature-description">
+<p>Text writes value as a plain-text response with status 200.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Text(status int, value string) error</code></p>
+<div class="api-signature-description">
+<p>Text writes value as a plain-text response with the given status.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func JSON(value any) error</code></p>
+<div class="api-signature-description">
+<p>JSON encodes value as a JSON response with status 200.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func JSON(status int, value any) error</code></p>
+<div class="api-signature-description">
+<p>JSON encodes value as a JSON response with the given status.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Respond(status int, data any) error</code></p>
+<div class="api-signature-description">
+<p>Respond negotiates HTML or JSON from the request's Accept header. JSON is
+the default when either format is acceptable; unsupported formats get 406.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Respond() error</code></p>
+<div class="api-signature-description">
+<p>Respond writes the context's data using the negotiated response format.
+The server calls this automatically when a handler returns without writing.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func HTML(status int = 200, data any = nil, key string = "") error</code></p>
+<div class="api-signature-description">
+<p>HTML renders a template as an HTML response. An empty key uses the request
+path; a path key can match a registered GPP template or a named template
+pattern such as /users/{id}.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Template(status int = 200, data any = nil, key string = "") error</code></p>
+<div class="api-signature-description">
+<p>Template is deprecated; use HTML with the same arguments.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Redirect(url string, status int)</code></p>
+<div class="api-signature-description">
+<p>Redirect sends the client to url using the supplied HTTP status code.
+Redirect sends a redirect response to url with the given status.</p>
+</div>
+</div>
+</div>
+</div>
+
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class Server</code></p>
+<div class="api-declaration-description">
+<p>Server runs an HTTP application with annotated routes, middleware hooks, and mounted routers.
+A server handles its routes before registered mountables and serves matching
+static files before handlers. Call Listen or Serve to start it.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Fields</strong></p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HTTPServer</code></td>
+<td><code>*stdhttp.Server</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Name</code></td>
+<td><code>string</code></td>
+<td>Name identifies this server in compact log messages; combined log output omits it.</td>
+</tr>
+<tr>
+<td><code>Logger</code></td>
+<td><code>*log.Logger</code></td>
+<td>Logger receives request access lines and server failures. Nil suppresses request and failure logs and prints only startup output.</td>
+</tr>
+<tr>
+<td><code>CombinedLogFormat</code></td>
+<td><code>bool</code></td>
+<td>CombinedLogFormat writes Apache/Nginx Combined Log Format; false uses compact key-value access lines.</td>
+</tr>
+<tr>
+<td><code>BaseURL</code></td>
+<td><code>string</code></td>
+<td>BaseURL optionally sets the canonical public origin used to generate absolute links.</td>
+</tr>
+<tr>
+<td><code>Template</code></td>
+<td><code>*htmltemplate.Template</code></td>
+<td>Template is the html/template set used by Context.HTML. Parse named views into it before serving.</td>
+</tr>
+<tr>
+<td><code>TemplateFiles</code></td>
+<td><code>[]string</code></td>
+<td>TemplateFiles are parsed on every request so edits appear without restarting the server. Use Template to reuse a pre-parsed set.</td>
+</tr>
+<tr>
+<td><code>PublicDir</code></td>
+<td><code>string</code></td>
+<td>PublicDir optionally serves a directory from the root URL before handlers and routes.</td>
+</tr>
+<tr>
+<td><code>DirListing</code></td>
+<td><code>bool</code></td>
+<td>DirListing enables directory listings for the PublicDir mount; disabled by default.</td>
+</tr>
+<tr>
+<td><code>PublicCacheControl</code></td>
+<td><code>string</code></td>
+<td>PublicCacheControl overrides the default public, max-age=300 policy for static files.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Mount(router any, addresses ...string) error</code></p>
+<div class="api-signature-description">
+<p>Mount registers a Mountable GPP class at one or more host and path addresses.
+Call it before Listen or Serve; each address may select a host and path prefix.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Listen(<br>&nbsp;&nbsp;    port int = 0, certFile string = "", keyFile string = "", ips []string = nil,<br>&nbsp;&nbsp;    unix string = ""<br>&nbsp;&nbsp;) error</code></p>
+<div class="api-signature-description">
+<p>Listen binds TCP listeners on port and optional IP addresses, or a Unix
+socket. Port zero selects an available port; multiple IP listeners share
+the selected port. Supplying both certFile and keyFile enables HTTPS on TCP.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Serve(listener net.Listener) error</code></p>
+<div class="api-signature-description">
+<p>Serve runs the application using an existing plain listener.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func ServeTLS(listener net.Listener) error</code></p>
+<div class="api-signature-description">
+<p>ServeTLS runs the application on an existing TLS listener.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Shutdown(ctx context.Context) error</code></p>
+<div class="api-signature-description">
+<p>Shutdown gracefully stops the server and runs its shutdown hooks.</p>
+</div>
+</div>
+</div>
+</div>
+
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class Session</code></p>
+<div class="api-declaration-description">
+<p>Session describes the authenticated session without exposing its cookie token.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Fields</strong></p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>CreatedAt</code></td>
+<td><code>time.Time</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>ExpiresAt</code></td>
+<td><code>time.Time</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>SetupOnly</code></td>
+<td><code>bool</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Bearer</code></td>
+<td><code>bool</code></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class SSEStream</code></p>
+<div class="api-declaration-description">
+<p>SSEStream writes server-sent events to the current HTTP response. The first
+write sets event-stream and no-cache headers; each event is flushed immediately.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Fields</strong></p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Context</code></td>
+<td><code>*Context</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Started</code></td>
+<td><code>bool</code></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Write(data string, event string = "", id *string = nil, retryMS *int = nil) error</code></p>
+<div class="api-signature-description">
+<p>Write sends one event and flushes it. Data may contain multiple lines;
+event names cannot contain line breaks, IDs cannot contain NUL or line
+breaks, and retryMS must not be negative.</p>
+</div>
+</div>
+</div>
+</div>
 
 ### Extensions
 
-#### `*Context.Bind[T any]() (T, error)`
+<div class="api-declaration-card api-extension-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>extend *Context</code></p>
+</div>
+<div class="api-declaration-members">
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Bind[T any]() (T, error)</code></p>
+<div class="api-signature-description">
+<p>Bind decodes the request into T using the request method and content type.</p>
+</div>
+</div>
 
+</div>
+</div>
 
-```gpp
-extension func *Context.Bind[T any]() (T, error)
-```
-Defined in [context.gpp:374](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/context.gpp#L374).
+<div class="api-declaration-card api-extension-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>extend *websocket.Conn</code></p>
+</div>
+<div class="api-declaration-members">
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Read(message *string) error</code></p>
+<div class="api-signature-description">
+<p>Read receives a text message from the WebSocket connection.</p>
+</div>
+</div>
 
-#### `*websocket.Conn.Read(message *string) error`
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Write(message string) error</code></p>
+<div class="api-signature-description">
+<p>Write sends a text message to the WebSocket connection.</p>
+</div>
+</div>
 
-Read receives a text message from the WebSocket connection.
-
-
-```gpp
-extension func *websocket.Conn.Read(message *string) error
-```
-Defined in [websocket.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/websocket.gpp#L5).
-
-#### `*websocket.Conn.Write(message string) error`
-
-Write sends a text message to the WebSocket connection.
-
-
-```gpp
-extension func *websocket.Conn.Write(message string) error
-```
-Defined in [websocket.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/websocket.gpp#L5).
+</div>
+</div>
 
 ### Annotations
 
-#### `Auth`
-
-
-```gpp
-annotation Auth(roles ...string) on class, method
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `Body`
-
-
-```gpp
-annotation Body() on parameter
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `CacheControl`
-
-
-```gpp
-annotation CacheControl(policy string) on class, method
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `DELETE`
-
-
-```gpp
-annotation DELETE(path string) on method
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `Description`
-
-
-```gpp
-annotation Description(text string) on method
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `Files`
-
-
-```gpp
-annotation Files(path string, dir string, DirListing bool = false) on class
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `GET`
-
-
-```gpp
-annotation GET(path string) on method
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `Mountable`
-
-
-```gpp
-annotation Mountable() on class
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `OAuth`
-
-
-```gpp
-annotation OAuth(options ...any) on class
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `OpenAPI`
-
-
-```gpp
-annotation OpenAPI(path string = "/openapi.json") on class
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `PATCH`
-
-
-```gpp
-annotation PATCH(path string) on method
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `Path`
-
-
-```gpp
-annotation Path(name string = "") on parameter
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `POST`
-
-
-```gpp
-annotation POST(path string) on method
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `Prefix`
-
-
-```gpp
-annotation Prefix(path string) on class
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `PUT`
-
-
-```gpp
-annotation PUT(path string) on method
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `Query`
-
-
-```gpp
-annotation Query(name string = "") on parameter
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `RateLimit`
-
-
-```gpp
-annotation RateLimit(requests int, window time.Duration) on class, method
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `RequestBody`
-
-
-```gpp
-annotation RequestBody(contentType string, description string, example any) on method
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `ResponseBody`
-
-
-```gpp
-annotation ResponseBody(status int, description string, contentType string, example any) on method
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `SSE`
-
-
-```gpp
-annotation SSE() on method
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `Summary`
-
-
-```gpp
-annotation Summary(text string) on method
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `Swagger`
-
-
-```gpp
-annotation Swagger(path string = "/swagger") on class
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `Tags`
-
-
-```gpp
-annotation Tags(names ...string) on method
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `Title`
-
-
-```gpp
-annotation Title(text string) on method
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
-
-#### `WebSocket`
-
-
-```gpp
-annotation WebSocket(path string) on method
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/http/annotations.gpp#L5).
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Auth(roles ...string) on class, method</code></p>
+<div class="api-signature-description">
+<p>Auth requires a signed-in account and, when roles are supplied, one of those roles.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Body() on parameter</code></p>
+<div class="api-signature-description">
+<p>Body binds a JSON or form request body to a handler parameter.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation CacheControl(policy string) on class, method</code></p>
+<div class="api-signature-description">
+<p>CacheControl sets the response cache policy; method metadata overrides the
+class default. It also applies to static responses when set on the server.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation DELETE(path string) on method</code></p>
+<div class="api-signature-description">
+<p>DELETE binds a handler method to a DELETE route.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Files(path string, dir string, DirListing bool = false) on class</code></p>
+<div class="api-signature-description">
+<p>Files mounts a static directory under path before handler routing. Directory
+listings are disabled by default; static responses use the server cache and
+compression behavior.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation GET(path string) on method</code></p>
+<div class="api-signature-description">
+<p>GET binds a handler method to a GET route.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Mountable() on class</code></p>
+<div class="api-signature-description">
+<p>Mountable marks a class that a Server can mount as a route module.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation PATCH(path string) on method</code></p>
+<div class="api-signature-description">
+<p>PATCH binds a handler method to a PATCH route.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Path(name string = "") on parameter</code></p>
+<div class="api-signature-description">
+<p>Path binds a route wildcard to a handler parameter; the parameter name is the default.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation POST(path string) on method</code></p>
+<div class="api-signature-description">
+<p>POST binds a handler method to a POST route.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Prefix(path string) on class</code></p>
+<div class="api-signature-description">
+<p>Prefix prepends a shared path to routes declared on a server or mountable class.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation PUT(path string) on method</code></p>
+<div class="api-signature-description">
+<p>PUT binds a handler method to a PUT route.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Query(name string = "") on parameter</code></p>
+<div class="api-signature-description">
+<p>Query binds a query value to a handler parameter; the parameter name is the default.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation RateLimit(requests int, window time.Duration) on class, method</code></p>
+<div class="api-signature-description">
+<p>RateLimit adds a per-client-IP token bucket at class or route scope. Limits
+stack across server, mountable, and handler scopes; rejections return 429 and
+Retry-After. The limiter is in-process and does not trust X-Forwarded-For.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation SSE() on method</code></p>
+<div class="api-signature-description">
+<p>SSE marks a GET handler that writes an event stream through Context.SSE.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Title(text string) on method</code></p>
+<div class="api-signature-description">
+<p>Title adds a human-readable title to a route.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation WebSocket(path string) on method</code></p>
+<div class="api-signature-description">
+<p>WebSocket binds a handler to a WebSocket upgrade route.</p>
+</div>
+</div>
 
 <!-- generated-library-api:end -->
 ## Further reading

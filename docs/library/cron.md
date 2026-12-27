@@ -65,10 +65,6 @@ func main() {
 ```
 :::
 
-The annotation and callback are recorded as runtime metadata during package
-initialization, but nothing runs until `cron.Start()` is called. The scheduler
-invokes jobs in the background and logs returned errors.
-
 ## Calendar schedules
 
 Use a five-field expression for calendar schedules:
@@ -87,11 +83,6 @@ func SendWeeklyDigest(ctx context.Context) error @{cron.Cron("30 8 * * 1")} {
 	return sendDigest(ctx)
 }
 ```
-
-The fields are minute, hour, day of month, month, and weekday. Fields support
-`*`, lists, ranges, and positive steps. For example, `*/15 * * * *` runs every
-15 minutes, while `30 8 * * 1-5` runs at 08:30 on weekdays. The scheduler uses
-the process's local time zone, and missed runs are skipped rather than replayed.
 
 For interval schedules, use `cron.Every` with a Go `time.Duration`. This keeps
 the interval typed and avoids encoding it in a string:
@@ -144,18 +135,14 @@ maintenance.Start()
 maintenance.Stop()
 ```
 
-An annotated method has the same `func(context.Context) error` signature as a
-top-level job and must be on a class that extends `cron.Cron`. The base class
-provides `Start`; the package-level scheduler remains useful for simple jobs
-that do not need an owning instance.
+Use the package-level scheduler for top-level functions and derive from
+`cron.Cron` when jobs need instance state. The API reference documents handler
+requirements and instance lifecycle behavior.
 
 ## Start and stop the scheduler
 
-Call `Start` after configuration and dependencies are ready. It validates all
-registered schedules before starting any of them, then returns immediately.
-An invalid schedule makes `Start` wrap `cron.ErrInvalidSchedule`, so GPP
-applications can identify that specific startup failure in the existing catch
-with `errors.Is`:
+Call `Start` after configuration and dependencies are ready. Its validation
+and error behavior are documented in the API reference:
 
 ```gpp
 func main() {
@@ -173,7 +160,7 @@ func main() {
 }
 ```
 
-The context passed to each job is canceled by `Stop`:
+Use the job context to make shutdown responsive:
 
 ```go
 import (
@@ -189,11 +176,6 @@ func main() {
 	cron.Stop()
 }
 ```
-
-`Stop()` waits using `context.Background()`. Use `StopWithContext(ctx)` when
-shutdown needs a time limit. Jobs should observe their provided `ctx.Done()` so
-shutdown can finish promptly; if the supplied shutdown context expires,
-`StopWithContext` returns its error and the job context remains canceled.
 
 ## Planned: add and remove jobs at runtime
 
@@ -225,39 +207,6 @@ The package supports annotated top-level functions, annotated methods on
 
 :::
 
-## Job behavior
-
-- Different jobs can run at the same time.
-- A single job never overlaps itself. If it is still running at its next
-  scheduled time, that run is skipped and logged.
-- Returned errors and panics are logged with the function name. They do not
-  stop other jobs, and the package does not retry them.
-- Imported GPP packages can contribute top-level registered jobs, but
-  importing them alone never starts the package scheduler. Calling
-  `cron.Start` starts every registered top-level function; calling an instance's
-  `Start` starts only that class instance's annotated methods.
-- Jobs run in each process independently. Multiple replicas will each run the
-  same schedules; use a platform scheduler or distributed lock when only one
-  replica should perform a task.
-
-## Job handler requirements
-
-An annotated top-level function or instance method must be non-generic and have
-this signature:
-
-```go
-func Job(ctx context.Context) error
-```
-
-`cron.Start()` and an instance's `Start()` discover annotations from generic
-runtime metadata. The compiler generates typed invocation adapters for
-annotated functions and methods; it does not implement Cron scheduling rules.
-Instance methods must be available on a class derived from `cron.Cron`.
-`Cron` accepts a string expression. `Start` reports invalid signatures and
-schedule expressions with the job name before starting the jobs. The current
-parser supports numeric fields and does not include month/day names, seconds,
-time-zone prefixes, or named shortcuts.
-
 ## Specification
 
 - [Cron standard-library specification](/reference/specifications/std.cron)
@@ -270,92 +219,95 @@ Generated from the bundled source for `gpp/cron`. This section lists exported de
 
 ### Classes
 
-#### `Cron`
-
-Cron owns an independent scheduler for one application or related group of
-annotated methods.
-
-
-```gpp
-class Cron
-```
-
-**Methods**
-
-- `func Start() error` — Start discovers this instance's annotated methods and starts its jobs.
-- `func Stop() error` — Stop cancels this scheduler's jobs and waits using a background context.
-- `func StopWithContext(ctx context.Context) error` — StopWithContext cancels this scheduler's jobs and waits up to ctx's deadline.
-
-Defined in [scheduler.gpp:9](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/cron/scheduler.gpp#L9).
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class Cron</code></p>
+<div class="api-declaration-description">
+<p>Cron owns an independent scheduler for one application or related group of
+annotated methods. Start discovers this instance's Cron and Every methods.
+Each job runs independently per process and never overlaps itself.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Start() error</code></p>
+<div class="api-signature-description">
+<p>Start discovers this instance's annotated methods and starts its jobs.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Stop() error</code></p>
+<div class="api-signature-description">
+<p>Stop cancels this scheduler's jobs and waits using a background context.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func StopWithContext(ctx context.Context) error</code></p>
+<div class="api-signature-description">
+<p>StopWithContext cancels this scheduler's jobs and waits up to ctx's deadline.</p>
+</div>
+</div>
+</div>
+</div>
 
 ### Types
 
-#### `JobFunc`
-
-
-```gpp
-type JobFunc func(context.Context) error
-```
-Defined in [cron.gpp:15](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/cron/cron.gpp#L15).
+<div class="api-signature-entry">
+<p class="api-signature"><code>type JobFunc func(context.Context) error</code></p>
+</div>
 
 ### Functions
 
-#### `Start`
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Start() error</code></p>
+<div class="api-signature-description">
+<p>Start validates all registered schedules and handler signatures before starting
+jobs in the background. It returns immediately; invalid schedules wrap
+ErrInvalidSchedule. A job never overlaps itself, missed overlapping runs are
+skipped, returned errors and panics are logged, and jobs are not retried.</p>
+</div>
+</div>
 
-Start validates all registered schedules and starts them in the background.
-It returns immediately; call Stop during application shutdown.
-
-
-```gpp
-func Start() error
-```
-Defined in [cron.gpp:81](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/cron/cron.gpp#L81).
-
-#### `Stop`
-
-Stop cancels scheduled work and waits for running jobs to return or ctx to
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Stop() error</code></p>
+<div class="api-signature-description">
+<p>Stop cancels scheduled work and waits for running jobs to return or ctx to
 expire. A later Start call may start the registered jobs again.
+Stop cancels scheduled jobs and waits using a background context.</p>
+</div>
+</div>
 
-
-```gpp
-func Stop() error
-```
-Defined in [cron.gpp:180](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/cron/cron.gpp#L180).
-
-#### `StopWithContext`
-
-
-```gpp
-func StopWithContext(ctx context.Context) error
-```
-Defined in [cron.gpp:187](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/cron/cron.gpp#L187).
+<div class="api-signature-entry">
+<p class="api-signature"><code>func StopWithContext(ctx context.Context) error</code></p>
+<div class="api-signature-description">
+<p>StopWithContext cancels scheduled work and waits until jobs return or ctx expires.</p>
+</div>
+</div>
 
 ### Annotations
 
-#### `Cron`
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Cron(expression string) on function, method</code></p>
+<div class="api-signature-description">
+<p>Cron schedules a non-generic func(context.Context) error handler with a
+five-field minute, hour, day, month, weekday expression. Schedules use local
+time; missed runs are skipped rather than replayed.</p>
+</div>
+</div>
 
-
-```gpp
-annotation Cron(expression string) on function, method
-```
-Defined in [annotations.gpp:7](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/cron/annotations.gpp#L7).
-
-#### `Every`
-
-
-```gpp
-annotation Every(interval time.Duration) on function, method
-```
-Defined in [annotations.gpp:8](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/cron/annotations.gpp#L8).
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Every(interval time.Duration) on function, method</code></p>
+<div class="api-signature-description">
+<p>Every schedules a non-generic func(context.Context) error handler at a typed
+time.Duration interval.</p>
+</div>
+</div>
 
 ### Values
 
-#### `ErrInvalidSchedule`
-
-
-```gpp
-var ErrInvalidSchedule = errors.New("invalid cron schedule")
-```
-Defined in [cron.gpp:48](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/cron/cron.gpp#L48).
+<div class="api-signature-entry">
+<p class="api-signature"><code>var ErrInvalidSchedule = errors.New("invalid cron schedule")</code></p>
+</div>
 
 <!-- generated-library-api:end -->

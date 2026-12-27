@@ -7,7 +7,8 @@ import (
 )
 
 // Cron owns an independent scheduler for one application or related group of
-// annotated methods.
+// annotated methods. Start discovers this instance's Cron and Every methods.
+// Each job runs independently per process and never overlaps itself.
 class Cron {
 	state schedulerState
 

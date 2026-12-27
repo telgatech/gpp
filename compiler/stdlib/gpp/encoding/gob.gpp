@@ -5,6 +5,7 @@ import (
 	"encoding/gob"
 )
 
+// ToGOB encodes value into an in-memory GOB byte slice and returns encoder errors.
 func ToGOB(value any) ([]byte, error) {
 	var buffer bytes.Buffer
 	err := gob.NewEncoder(&buffer).Encode(value)
@@ -14,10 +15,12 @@ func ToGOB(value any) ([]byte, error) {
 	return buffer.Bytes(), nil
 }
 
+// DecodeGOB decodes data into the value pointed to by target and returns decoder errors.
 func DecodeGOB(data []byte, target any) error {
 	return gob.NewDecoder(bytes.NewReader(data)).Decode(target)
 }
 
+// FromGOB decodes data into a value of type T and returns decoder errors.
 func FromGOB[T any](data []byte) (T, error) {
 	var value T
 	err := DecodeGOB(data, &value)

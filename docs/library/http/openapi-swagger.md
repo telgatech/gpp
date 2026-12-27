@@ -1,12 +1,12 @@
 # OpenAPI and Swagger UI
 
-[Back to the `gpp/http` overview](/library/http).
+[Back to the `gpp/http` overview](/library/http/).
 
 OpenAPI and Swagger solve related but different problems. OpenAPI is a machine-readable contract describing an API's paths, HTTP methods, inputs, and responses. It can be consumed by API clients, validators, documentation tools, and code generators. Swagger UI is a browser application that reads that contract and lets a developer explore and call the API.
 
-`http.OpenAPI` and `http.Swagger` add two documentation endpoints; they do not rewrite or capture the application's routes. The OpenAPI endpoint serves JSON, and Swagger UI is an HTML page that loads that document. OpenAPI currently includes only routes whose `http.RequestBody` or `http.ResponseBody` declares a JSON media type. This keeps server-rendered HTML pages available through the same server without listing them as API operations. The application routes continue to serve normally.
-
-Route inclusion is based on the declared media type: a route appears in OpenAPI when at least one `http.RequestBody` or `http.ResponseBody` uses a JSON media type, such as `application/json` or `application/problem+json`. `http.ResponseBody` contributes its status, description, schema, and example to the OpenAPI response; Swagger UI then displays that generated contract. `http.Summary`, `http.Description`, and `http.Tags` alone do not include a route. For an HTML page or form route, omit `http.ResponseBody` unless you are documenting a JSON response; the route still works, but it stays out of the API document. A non-JSON example such as `text/html` does not qualify the route for inclusion.
+`http.OpenAPI` serves the generated contract as JSON; `http.Swagger` serves an
+interactive browser UI for it. The API reference documents which route
+annotations contribute request and response schemas.
 
 The server's `http.Prefix` applies to server routes and its documentation endpoints. A mountable class's prefix and mount address apply to that group's routes and documentation endpoints. If HTML pages should live at `/` while JSON routes and docs live under `/api`, put the documentation annotations on the API mountable and mount it at `/api`.
 
@@ -36,6 +36,75 @@ Starting this app automatically exposes:
 | `GET /openapi.json` | An OpenAPI 3.0.3 description of routes that declare a JSON request or response contract |
 | `/swagger` | The bundled Swagger UI, already configured to load this server's OpenAPI document |
 
-Operation annotations such as `http.Summary`, `http.Description`, `http.Tags`, `http.RequestBody`, and `http.ResponseBody` give Swagger UI useful guidance about each JSON route, its inputs, and its responses. Request and response examples give the UI concrete payloads to display. `http.RequestBody` documents the shape of a body decoded by the handler; it does not bind or decode the request at runtime. Swagger UI turns the generated contract into an interactive **Try it out** page: select an operation, fill in its documented inputs, submit it to the running service, and inspect the response. There is no handwritten JSON/YAML contract to keep synchronized, no manually registered documentation route, and no Swagger client code or assets to install. Custom paths are available through `http.OpenAPI("/spec.json")` and `http.Swagger("/docs")`; Swagger requires OpenAPI to be enabled.
+Use `Summary`, `Description`, `Tags`, `RequestBody`, and `ResponseBody` to make
+operations useful in Swagger UI. `RequestBody` describes data decoded by the
+handler; it does not perform request binding. Custom endpoint paths are
+available through the two annotations.
 
-The UI is served locally from the GPP package, so a service does not need to download its Swagger assets from a CDN at runtime. `Try it out` sends real requests to the running service; it does not mock handler behavior or validate that application logic matches every declared schema. Add the annotations once, and the route inventory, API description, and interactive explorer stay connected without handwritten spec endpoints, browser setup, or bundled UI code that could otherwise grow into hundreds or thousands of lines.
+The UI is bundled with GPP and sends real requests to the running service; it
+does not mock handlers or validate application behavior against every declared
+schema.
+
+<!-- generated-library-api:start -->
+
+## API reference
+
+Generated from the bundled source for `gpp/http`. This section lists exported declarations and their source signatures.
+
+### Annotations
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Description(text string) on method</code></p>
+<div class="api-signature-description">
+<p>Description adds a route description for generated documentation and navigation.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation OpenAPI(path string = "/openapi.json") on class</code></p>
+<div class="api-signature-description">
+<p>OpenAPI enables a generated OpenAPI 3.0.3 document at path for routes with a
+JSON RequestBody or ResponseBody contract.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation RequestBody(contentType string, description string, example any) on method</code></p>
+<div class="api-signature-description">
+<p>RequestBody documents a route's request contract for OpenAPI; it does not
+decode the request at runtime. A route is included only when it has a JSON
+RequestBody or ResponseBody media type.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation ResponseBody(<br>&nbsp;&nbsp;    status int, description string, contentType string, example any<br>&nbsp;&nbsp;) on method</code></p>
+<div class="api-signature-description">
+<p>ResponseBody documents response status, schema, and example for OpenAPI; it
+does not write the response. A JSON media type includes the route in the document.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Summary(text string) on method</code></p>
+<div class="api-signature-description">
+<p>Summary adds a short display summary to a route.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Swagger(path string = "/swagger") on class</code></p>
+<div class="api-signature-description">
+<p>Swagger serves the bundled Swagger UI at path and loads the generated OpenAPI
+document. OpenAPI must also be enabled.</p>
+</div>
+</div>
+
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Tags(names ...string) on method</code></p>
+<div class="api-signature-description">
+<p>Tags adds category labels to a route.</p>
+</div>
+</div>
+
+<!-- generated-library-api:end -->

@@ -2,32 +2,66 @@ package gpp.http
 
 import "time"
 
-annotation (
-    Prefix(path string) on class
-    Mountable on class
+// Prefix prepends a shared path to routes declared on a server or mountable class.
+annotation Prefix(path string) on class
+// Mountable marks a class that a Server can mount as a route module.
+annotation Mountable on class
 
-    GET(path string) on method
-    POST(path string) on method
-    PUT(path string) on method
-    PATCH(path string) on method
-    DELETE(path string) on method
-    Path(name string = "") on parameter
-    Query(name string = "") on parameter
-    Body on parameter
-    Summary(text string) on method
-    Title(text string) on method
-    Description(text string) on method
-    Tags(names ...string) on method
-    CacheControl(policy string) on class, method
-    RateLimit(requests int, window time.Duration) on class, method
-    RequestBody(contentType string, description string, example any) on method
-    ResponseBody(status int, description string, contentType string, example any) on method
-
-    WebSocket(path string) on method
-    SSE on method
-    Files(path string, dir string, DirListing bool = false) on class
-    OpenAPI(path string = "/openapi.json") on class
-    Swagger(path string = "/swagger") on class
-    OAuth(options ...any) on class
-    Auth(roles ...string) on class, method
-)
+// GET binds a handler method to a GET route.
+annotation GET(path string) on method
+// POST binds a handler method to a POST route.
+annotation POST(path string) on method
+// PUT binds a handler method to a PUT route.
+annotation PUT(path string) on method
+// PATCH binds a handler method to a PATCH route.
+annotation PATCH(path string) on method
+// DELETE binds a handler method to a DELETE route.
+annotation DELETE(path string) on method
+// Path binds a route wildcard to a handler parameter; the parameter name is the default.
+annotation Path(name string = "") on parameter
+// Query binds a query value to a handler parameter; the parameter name is the default.
+annotation Query(name string = "") on parameter
+// Body binds a JSON or form request body to a handler parameter.
+annotation Body on parameter
+// Summary adds a short display summary to a route.
+annotation Summary(text string) on method
+// Title adds a human-readable title to a route.
+annotation Title(text string) on method
+// Description adds a route description for generated documentation and navigation.
+annotation Description(text string) on method
+// Tags adds category labels to a route.
+annotation Tags(names ...string) on method
+// CacheControl sets the response cache policy; method metadata overrides the
+// class default. It also applies to static responses when set on the server.
+annotation CacheControl(policy string) on class, method
+// RateLimit adds a per-client-IP token bucket at class or route scope. Limits
+// stack across server, mountable, and handler scopes; rejections return 429 and
+// Retry-After. The limiter is in-process and does not trust X-Forwarded-For.
+annotation RateLimit(requests int, window time.Duration) on class, method
+// RequestBody documents a route's request contract for OpenAPI; it does not
+// decode the request at runtime. A route is included only when it has a JSON
+// RequestBody or ResponseBody media type.
+annotation RequestBody(contentType string, description string, example any) on method
+// ResponseBody documents response status, schema, and example for OpenAPI; it
+// does not write the response. A JSON media type includes the route in the document.
+annotation ResponseBody(status int, description string, contentType string, example any) on method
+// WebSocket binds a handler to a WebSocket upgrade route.
+annotation WebSocket(path string) on method
+// SSE marks a GET handler that writes an event stream through Context.SSE.
+annotation SSE on method
+// Files mounts a static directory under path before handler routing. Directory
+// listings are disabled by default; static responses use the server cache and
+// compression behavior.
+annotation Files(path string, dir string, DirListing bool = false) on class
+// OpenAPI enables a generated OpenAPI 3.0.3 document at path for routes with a
+// JSON RequestBody or ResponseBody contract.
+annotation OpenAPI(path string = "/openapi.json") on class
+// Swagger serves the bundled Swagger UI at path and loads the generated OpenAPI
+// document. OpenAPI must also be enabled.
+annotation Swagger(path string = "/swagger") on class
+// OAuth configures an identity provider and registers login and callback routes.
+// The runtime discovers provider metadata, uses state and PKCE (plus an OIDC
+// nonce when needed), validates the callback, and invokes the Server OAuth hooks.
+annotation OAuth(options ...any) on class
+// Auth requires a signed-in account and, when roles are supplied, one of those roles.
+annotation Auth(roles ...string) on class, method

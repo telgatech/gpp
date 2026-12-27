@@ -20,6 +20,7 @@ import (
 class BindError {
 	Cause error
 
+	// Error formats the binding failure and its cause.
 	func Error() string {
 		if this.Cause == nil {
 			return "http: request binding failed"
@@ -27,6 +28,7 @@ class BindError {
 		return "http: request binding failed: " + this.Cause.Error()
 	}
 
+	// Unwrap returns the original request binding cause.
 	func Unwrap() error {
 		return this.Cause
 	}
@@ -40,6 +42,7 @@ class Account {
     Verified bool
     Roles []string
 
+    // HasRole reports whether the account has the named role.
     func HasRole(role string) bool {
         for _, current := range this.Roles {
             if current == role { return true }
@@ -129,21 +132,24 @@ class Context {
 		return this.Request.URL.Query().Get(name)
 	}
 
-	// Bind decodes the request body according to its Content-Type.
+	// Bind decodes GET and HEAD query values, JSON bodies, or URL-encoded and
+	// multipart form bodies according to the request. JSON and form bodies are
+	// limited to 1 MiB; failures are wrapped in BindError.
 	func Bind(target any) error {
 		return gppWrapBindError(gppBindRequest(this.Request, this.Response, target))
 	}
 
+	// BindQuery decodes URL query values into target. Repeated values can bind to slices.
 	func BindQuery(target any) error {
 		return gppWrapBindError(gppBindValues(this.Request.URL.Query(), target, "query"))
 	}
 
-	// BindJSON decodes a JSON request body into target.
+	// BindJSON decodes a JSON request body into target, limited to 1 MiB.
 	func BindJSON(target any) error {
 		return gppWrapBindError(gppBindJSON(this.Request, this.Response, target))
 	}
 
-	// BindForm decodes form fields into target.
+	// BindForm decodes URL-encoded or multipart form fields into target, limited to 1 MiB.
 	func BindForm(target any) error {
 		return gppWrapBindError(gppBindForm(this.Request, this.Response, target))
 	}
@@ -172,6 +178,7 @@ class Context {
 		return this.commit(200, "text/plain; charset=utf-8", []byte(value))
 	}
 
+	// Text writes value as a plain-text response with the given status.
 	func Text(status int, value string) error {
 		return this.commit(status, "text/plain; charset=utf-8", []byte(value))
 	}
@@ -181,6 +188,7 @@ class Context {
 		return this.JSON(200, value)
 	}
 
+	// JSON encodes value as a JSON response with the given status.
 	func JSON(status int, value any) error {
 		var body bytes.Buffer
 		if err := json.NewEncoder(&body).Encode(value); err != nil {
@@ -215,7 +223,9 @@ class Context {
 		return this.Respond(status, this.Data)
 	}
 
-	// HTML renders a template as an HTML response. An empty key uses the request path.
+	// HTML renders a template as an HTML response. An empty key uses the request
+	// path; a path key can match a registered GPP template or a named template
+	// pattern such as /users/{id}.
 	func HTML(status int = 200, data any = nil, key string = "") error {
 		if key == "" {
 			key = this.Request.URL.Path
@@ -223,6 +233,7 @@ class Context {
 		return this.renderTemplate(status, key, data)
 	}
 
+	// Template is deprecated; use HTML with the same arguments.
 	func Template(status int = 200, data any = nil, key string = "") error @{
 		std.Deprecated("Use HTML(status, data, key) instead")
 	} {
@@ -258,6 +269,7 @@ class Context {
 	}
 
 	// Redirect sends the client to url using the supplied HTTP status code.
+	// Redirect sends a redirect response to url with the given status.
 	func Redirect(url string, status int) {
 		stdhttp.Redirect(this.Response, this.Request, url, status)
 		if !this.Written {
@@ -372,6 +384,7 @@ func gppHTTPVaryAccept(header stdhttp.Header) {
 }
 
 extend *Context {
+	// Bind decodes the request into T using the request method and content type.
 	func Bind[T any]() (T, error) {
 	value, err := gppBindRequestAs[T](this.Request, this.Response)
 		return value, gppWrapBindError(err)

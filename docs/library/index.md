@@ -15,7 +15,7 @@ Each entry now has its own guide with an introduction, the problem it addresses,
 | [SQL](/library/sql) | Query `database/sql` into typed values, structs, and models |
 | [ORM](/library/orm) | Map annotated GPP models onto `database/sql` |
 | [Standard annotations](/library/std) | Share common annotations such as `Deprecated` across packages |
-| [HTTP](/library/http) | Build servers, routes, and WebSocket handlers from classes and annotations |
+| [HTTP](/library/http/) | Build servers, routes, and WebSocket handlers from classes and annotations |
 | [Experimental packages](/library/exp) | Experimental HTTP client, mountable Accounts service, and durable work queue |
 | [Encoding](/library/encoding/) | Encode and decode JSON, YAML, and GOB |
 | [Templates](/library/templates) | Render typed GPP templates and HTTP pages |

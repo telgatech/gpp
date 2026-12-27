@@ -10,8 +10,11 @@ import (
 )
 
 type Executor interface {
+	// Exec executes a statement that does not return rows.
 	Exec(query string, args ...any) (sql.Result, error)
+	// Query runs a query that returns rows.
 	Query(query string, args ...any) (*sql.Rows, error)
+	// QueryRow runs a query expected to return at most one row.
 	QueryRow(query string, args ...any) *sql.Row
 }
 
@@ -27,22 +30,25 @@ func (executor *LoggedExecutor) logQueryArgs(query string, args []any) {
 	}
 }
 
+// Exec logs and forwards a statement that does not return rows.
 func (executor *LoggedExecutor) Exec(query string, args ...any) (sql.Result, error) {
 	executor.logQueryArgs(query, args)
 	return executor.Executor.Exec(query, args...)
 }
 
+// Query logs and forwards a query that returns rows.
 func (executor *LoggedExecutor) Query(query string, args ...any) (*sql.Rows, error) {
 	executor.logQueryArgs(query, args)
 	return executor.Executor.Query(query, args...)
 }
 
+// QueryRow logs and forwards a query expected to return at most one row.
 func (executor *LoggedExecutor) QueryRow(query string, args ...any) *sql.Row {
 	executor.logQueryArgs(query, args)
 	return executor.Executor.QueryRow(query, args...)
 }
 
-// WithLogger wraps a database or transaction so gpp/sql operations log their SQL statements.
+// WithLogger wraps a database or transaction so gpp/sql operations log their SQL and bound arguments.
 func WithLogger(executor Executor, logger *log.Logger) *LoggedExecutor {
 	return &LoggedExecutor{Executor: executor, Logger: logger}
 }
@@ -55,7 +61,9 @@ func gppSQLFormatArgs(args []any) string {
 	return "{" + strings.Join(formatted, ", ") + "}"
 }
 
-// Get runs a typed query through any SQL executor, including a LoggedExecutor.
+// Get runs a full SQL query and scans its first row into T through any SQL executor.
+// Struct columns match field names after case, underscore, and hyphen normalization;
+// extra columns are ignored, unmatched fields stay zero, and duplicate matches fail.
 func Get[T any](executor Executor, query string, args ...any) (T, error) {
 	var target T
 	if err := gppSQLGetQuery(executor, &target, query, args...); err != nil {
@@ -64,7 +72,9 @@ func Get[T any](executor Executor, query string, args ...any) (T, error) {
 	return target, nil
 }
 
-// Select runs a typed query through any SQL executor, including a LoggedExecutor.
+// Select runs a full SQL query and scans its rows into []T through any SQL executor.
+// Struct columns match field names after case, underscore, and hyphen normalization;
+// extra columns are ignored, unmatched fields stay zero, and duplicate matches fail.
 func Select[T any](executor Executor, query string, args ...any) ([]T, error) {
 	var target []T
 	if err := gppSQLSelectQuery(executor, &target, query, args...); err != nil {
@@ -301,6 +311,7 @@ func gppSQLDestinationSelect(exec Executor, target any, query string, args ...an
 }
 
 extend *sql.DB, *sql.Tx {
+	// Get runs a full SQL query and scans its first row into T.
 	func Get[T any](query string, args ...any) (T, error) {
 		var target T
 		if err := gppSQLGetQuery(this, &target, query, args...); err != nil {
@@ -309,12 +320,14 @@ extend *sql.DB, *sql.Tx {
 		return target, nil
 	}
 
+	// Get decodes into a caller-provided destination. Prefer Get[T]; this overload is deprecated.
 	func Get(target any, query string, args ...any) error @{
 		std.Deprecated("Use Get[T](query, args...) or the ORM model Get method instead")
 	} {
 		return gppSQLDestinationGet(this, target, query, args...)
 	}
 
+	// Select runs a full SQL query and scans its rows into []T.
 	func Select[T any](query string, args ...any) ([]T, error) {
 		var target []T
 		if err := gppSQLSelectQuery(this, &target, query, args...); err != nil {
@@ -323,6 +336,7 @@ extend *sql.DB, *sql.Tx {
 		return target, nil
 	}
 
+	// Select decodes into a caller-provided destination. Prefer Select[T]; this overload is deprecated.
 	func Select(target any, query string, args ...any) error @{
 		std.Deprecated("Use Select[T](query, args...) or the ORM model Select method instead")
 	} {

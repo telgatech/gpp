@@ -1,5 +1,7 @@
 package gpp.std
 
+// Deprecated marks a declaration with migration guidance shown by the language
+// server in completion, hover, and symbol views. It does not currently cause compiler warnings.
 annotation Deprecated(message string)
 
 // Hook marks a method intended for framework dispatch rather than direct use.

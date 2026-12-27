@@ -4,5 +4,10 @@ import "time"
 
 var _ time.Duration
 
+// Cron schedules a non-generic func(context.Context) error handler with a
+// five-field minute, hour, day, month, weekday expression. Schedules use local
+// time; missed runs are skipped rather than replayed.
 annotation Cron(expression string) on function, method
+// Every schedules a non-generic func(context.Context) error handler at a typed
+// time.Duration interval.
 annotation Every(interval time.Duration) on function, method

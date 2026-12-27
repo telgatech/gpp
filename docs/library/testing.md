@@ -73,109 +73,238 @@ Generated from the bundled source for `gpp/test`. This section lists exported de
 
 ### Classes
 
-#### `Suite`
-
-
-```gpp
-class Suite
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `T` | `*testing.T` |  |
-
-
-**Methods**
-
-- `func Attach(t *testing.T)`
-- `func Equal(expected any, actual any, message ...string)`
-- `func NotEqual(expected any, actual any, message ...string)`
-- `func True(value bool, message ...string)`
-- `func False(value bool, message ...string)`
-- `func Nil(value any, message ...string)`
-- `func NotNil(value any, message ...string)`
-- `func Same(expected any, actual any, message ...string)`
-- `func NotSame(expected any, actual any, message ...string)`
-- `func Includes(collection any, value any, message ...string)`
-- `func NotIncludes(collection any, value any, message ...string)`
-- `func Empty(value any, message ...string)`
-- `func NotEmpty(value any, message ...string)`
-- `func Match(pattern string, value string, message ...string)`
-- `func NotMatch(pattern string, value string, message ...string)`
-- `func Throws(fn func()) bool`
-- `func InDelta(expected any, actual any, delta float64, message ...string)`
-- `func Fail(message string)`
-- `func Skip(message string)`
-- `func Log(args ...any)`
-- `func Logf(format string, args ...any)`
-- `func TempDir() string`
-- `func Parallel()`
-- `func Helper()`
-- `func Cleanup(fn func())`
-
-Defined in [test.gpp:131](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/test/test.gpp#L131).
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class Suite</code></p>
+</div>
+<div class="api-declaration-members">
+<p><strong>Fields</strong></p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>T</code></td>
+<td><code>*testing.T</code></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Attach(t *testing.T)</code></p>
+<div class="api-signature-description">
+<p>Attach connects the suite to the underlying Go test.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Equal(expected any, actual any, message ...string)</code></p>
+<div class="api-signature-description">
+<p>Equal fails when expected and actual differ by deep equality.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func NotEqual(expected any, actual any, message ...string)</code></p>
+<div class="api-signature-description">
+<p>NotEqual fails when expected and actual are deeply equal.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func True(value bool, message ...string)</code></p>
+<div class="api-signature-description">
+<p>True fails when value is false.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func False(value bool, message ...string)</code></p>
+<div class="api-signature-description">
+<p>False fails when value is true.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Nil(value any, message ...string)</code></p>
+<div class="api-signature-description">
+<p>Nil fails unless value is nil, including typed nil values.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func NotNil(value any, message ...string)</code></p>
+<div class="api-signature-description">
+<p>NotNil fails when value is nil, including typed nil values.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Same(expected any, actual any, message ...string)</code></p>
+<div class="api-signature-description">
+<p>Same fails unless expected and actual are the same pointer, channel, or unsafe pointer.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func NotSame(expected any, actual any, message ...string)</code></p>
+<div class="api-signature-description">
+<p>NotSame fails when expected and actual are the same pointer-like value.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Includes(collection any, value any, message ...string)</code></p>
+<div class="api-signature-description">
+<p>Includes fails unless value occurs in a slice, array, map key/value, or string.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func NotIncludes(collection any, value any, message ...string)</code></p>
+<div class="api-signature-description">
+<p>NotIncludes fails when value occurs in a supported collection or string.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Empty(value any, message ...string)</code></p>
+<div class="api-signature-description">
+<p>Empty fails unless value is nil or an empty array, map, slice, string, or channel.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func NotEmpty(value any, message ...string)</code></p>
+<div class="api-signature-description">
+<p>NotEmpty fails when value is nil or an empty supported collection.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Match(pattern string, value string, message ...string)</code></p>
+<div class="api-signature-description">
+<p>Match fails unless value matches the regular expression pattern.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func NotMatch(pattern string, value string, message ...string)</code></p>
+<div class="api-signature-description">
+<p>NotMatch fails when value matches the regular expression pattern.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Throws(fn func()) bool</code></p>
+<div class="api-signature-description">
+<p>Throws reports whether fn panics.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func InDelta(expected any, actual any, delta float64, message ...string)</code></p>
+<div class="api-signature-description">
+<p>InDelta fails unless numeric values differ by at most delta.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Fail(message string)</code></p>
+<div class="api-signature-description">
+<p>Fail marks the test failed and stops the current test immediately.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Skip(message string)</code></p>
+<div class="api-signature-description">
+<p>Skip marks the test skipped and stops the current test immediately.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Log(args ...any)</code></p>
+<div class="api-signature-description">
+<p>Log writes test output that is shown when the test fails or verbose output is enabled.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Logf(format string, args ...any)</code></p>
+<div class="api-signature-description">
+<p>Logf writes formatted test output that is shown when the test fails or verbose output is enabled.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func TempDir() string</code></p>
+<div class="api-signature-description">
+<p>TempDir creates a temporary directory removed when the test and its subtests finish.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Parallel()</code></p>
+<div class="api-signature-description">
+<p>Parallel marks the test to run in parallel with other tests.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Helper()</code></p>
+<div class="api-signature-description">
+<p>Helper marks the calling function as a test helper.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Cleanup(fn func())</code></p>
+<div class="api-signature-description">
+<p>Cleanup registers fn to run after the test and its subtests finish.</p>
+</div>
+</div>
+</div>
+</div>
 
 ### Enums
 
-#### `Priority`
-
-
-```gpp
-enum Priority int
-```
-
-**Values**
-
-- `High = 0`
-- `Medium = 1`
-- `Low = 2`
-
-Defined in [test.gpp:18](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/test/test.gpp#L18).
+<div class="api-declaration-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>enum Priority int</code></p>
+<div class="api-declaration-description">
+<p>Priority is the execution priority used by the test runner.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Values</strong></p>
+<ul>
+<li><code>High = 0</code></li>
+<li><code>Medium = 1</code></li>
+<li><code>Low = 2</code></li>
+</ul>
+</div>
+</div>
 
 ### Functions
 
-#### `InstanceOf`
+<div class="api-signature-entry">
+<p class="api-signature"><code>func InstanceOf[T any](value any) bool</code></p>
+<div class="api-signature-description">
+<p>InstanceOf reports whether value can be asserted to T.</p>
+</div>
+</div>
 
+<div class="api-signature-entry">
+<p class="api-signature"><code>func KindOf[T any](value any) bool</code></p>
+<div class="api-signature-description">
+<p>KindOf reports whether value can be asserted to T.</p>
+</div>
+</div>
 
-```gpp
-func InstanceOf[T any](value any) bool
-```
-Defined in [test.gpp:108](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/test/test.gpp#L108).
-
-#### `KindOf`
-
-
-```gpp
-func KindOf[T any](value any) bool
-```
-Defined in [test.gpp:113](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/test/test.gpp#L113).
-
-#### `Throws`
-
-
-```gpp
-func Throws[T any](fn func()) bool
-```
-Defined in [test.gpp:118](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/test/test.gpp#L118).
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Throws[T any](fn func()) bool</code></p>
+<div class="api-signature-description">
+<p>Throws reports whether fn panics.</p>
+</div>
+</div>
 
 ### Annotations
 
-#### `Priority`
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Priority(level Priority) on class, method</code></p>
+<div class="api-signature-description">
+<p>Priority orders selected suites or tests.</p>
+</div>
+</div>
 
-
-```gpp
-annotation Priority(level Priority) on class, method
-```
-Defined in [test.gpp:13](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/test/test.gpp#L13).
-
-#### `Tag`
-
-
-```gpp
-annotation Tag(name string) on class, method
-```
-Defined in [test.gpp:13](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/test/test.gpp#L13).
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Tag(name string) on class, method</code></p>
+<div class="api-signature-description">
+<p>Tag labels suites or tests for filtered runs.</p>
+</div>
+</div>
 
 <!-- generated-library-api:end -->

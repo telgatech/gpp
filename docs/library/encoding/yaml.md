@@ -63,6 +63,6 @@ data := encoding.ToYAML(struct(service: "catalog", ready: true))
 fmt.Print(string(data))
 ```
 
-The encoder and decoder preserve errors from their underlying implementations; GPP propagates uncaptured errors automatically. Use explicit handling when configuration failures need custom recovery or context. Use JSON instead when compatibility with web APIs and browser tooling is the primary concern.
+Use explicit error handling when configuration failures need custom recovery or context. Use JSON instead when compatibility with web APIs and browser tooling is the primary concern.
 
 See the [serialization specification](/reference/specifications/serialization) for shared serialization behavior.

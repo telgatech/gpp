@@ -10,11 +10,12 @@ import (
     std "gpp/std"
 )
 
-annotation (
-    Priority(level Priority) on class, method
-    Tag(name string) on class, method
-)
+// Priority orders selected suites or tests.
+annotation Priority(level Priority) on class, method
+// Tag labels suites or tests for filtered runs.
+annotation Tag(name string) on class, method
 
+// Priority is the execution priority used by the test runner.
 enum Priority int {
     High
     Medium
@@ -105,16 +106,19 @@ func gppTestNil(value any) bool {
     }
 }
 
+// InstanceOf reports whether value can be asserted to T.
 func InstanceOf[T any](value any) bool {
     _, ok := value.(T)
     return ok
 }
 
+// KindOf reports whether value can be asserted to T.
 func KindOf[T any](value any) bool {
     _, ok := value.(T)
     return ok
 }
 
+// Throws reports whether fn panics.
 func Throws[T any](fn func()) bool {
     threw := false
     func() {
@@ -131,6 +135,7 @@ func Throws[T any](fn func()) bool {
 class Suite {
     T *testing.T
 
+    // Attach connects the suite to the underlying Go test.
     func Attach(t *testing.T) {
         this.T = t
     }
@@ -138,6 +143,7 @@ class Suite {
     func _setup() @{std.Hook} {}
     func _teardown() @{std.Hook} {}
 
+    // Equal fails when expected and actual differ by deep equality.
     func Equal(expected any, actual any, message ...string) {
         this.T.Helper()
         if !reflect.DeepEqual(expected, actual) {
@@ -145,6 +151,7 @@ class Suite {
         }
     }
 
+    // NotEqual fails when expected and actual are deeply equal.
     func NotEqual(expected any, actual any, message ...string) {
         this.T.Helper()
         if reflect.DeepEqual(expected, actual) {
@@ -152,6 +159,7 @@ class Suite {
         }
     }
 
+    // True fails when value is false.
     func True(value bool, message ...string) {
         this.T.Helper()
         if !value {
@@ -159,6 +167,7 @@ class Suite {
         }
     }
 
+    // False fails when value is true.
     func False(value bool, message ...string) {
         this.T.Helper()
         if value {
@@ -166,6 +175,7 @@ class Suite {
         }
     }
 
+    // Nil fails unless value is nil, including typed nil values.
     func Nil(value any, message ...string) {
         this.T.Helper()
         if !gppTestNil(value) {
@@ -173,6 +183,7 @@ class Suite {
         }
     }
 
+    // NotNil fails when value is nil, including typed nil values.
     func NotNil(value any, message ...string) {
         this.T.Helper()
         if gppTestNil(value) {
@@ -180,6 +191,7 @@ class Suite {
         }
     }
 
+    // Same fails unless expected and actual are the same pointer, channel, or unsafe pointer.
     func Same(expected any, actual any, message ...string) {
         this.T.Helper()
         if !gppTestSame(expected, actual) {
@@ -187,6 +199,7 @@ class Suite {
         }
     }
 
+    // NotSame fails when expected and actual are the same pointer-like value.
     func NotSame(expected any, actual any, message ...string) {
         this.T.Helper()
         if gppTestSame(expected, actual) {
@@ -194,6 +207,7 @@ class Suite {
         }
     }
 
+    // Includes fails unless value occurs in a slice, array, map key/value, or string.
     func Includes(collection any, value any, message ...string) {
         this.T.Helper()
         if !gppTestContains(collection, value) {
@@ -201,6 +215,7 @@ class Suite {
         }
     }
 
+    // NotIncludes fails when value occurs in a supported collection or string.
     func NotIncludes(collection any, value any, message ...string) {
         this.T.Helper()
         if gppTestContains(collection, value) {
@@ -208,6 +223,7 @@ class Suite {
         }
     }
 
+    // Empty fails unless value is nil or an empty array, map, slice, string, or channel.
     func Empty(value any, message ...string) {
         this.T.Helper()
         if !gppTestEmpty(value) {
@@ -215,6 +231,7 @@ class Suite {
         }
     }
 
+    // NotEmpty fails when value is nil or an empty supported collection.
     func NotEmpty(value any, message ...string) {
         this.T.Helper()
         if gppTestEmpty(value) {
@@ -222,6 +239,7 @@ class Suite {
         }
     }
 
+    // Match fails unless value matches the regular expression pattern.
     func Match(pattern string, value string, message ...string) {
         this.T.Helper()
         matched, err := regexp.MatchString(pattern, value)
@@ -230,6 +248,7 @@ class Suite {
         }
     }
 
+    // NotMatch fails when value matches the regular expression pattern.
     func NotMatch(pattern string, value string, message ...string) {
         this.T.Helper()
         matched, err := regexp.MatchString(pattern, value)
@@ -238,6 +257,7 @@ class Suite {
         }
     }
 
+    // Throws reports whether fn panics.
     func Throws(fn func()) bool {
         threw := false
         func() {
@@ -251,6 +271,7 @@ class Suite {
         return threw
     }
 
+    // InDelta fails unless numeric values differ by at most delta.
     func InDelta(expected any, actual any, delta float64, message ...string) {
         this.T.Helper()
         left := gppTestNumber(expected)
@@ -260,36 +281,44 @@ class Suite {
         }
     }
 
+    // Fail marks the test failed and stops the current test immediately.
     func Fail(message string) {
         this.T.Helper()
         this.T.Fatal(message)
     }
 
+    // Skip marks the test skipped and stops the current test immediately.
     func Skip(message string) {
         this.T.Helper()
         this.T.Skip(message)
     }
 
+    // Log writes test output that is shown when the test fails or verbose output is enabled.
     func Log(args ...any) {
         this.T.Log(args...)
     }
 
+    // Logf writes formatted test output that is shown when the test fails or verbose output is enabled.
     func Logf(format string, args ...any) {
         this.T.Logf(format, args...)
     }
 
+    // TempDir creates a temporary directory removed when the test and its subtests finish.
     func TempDir() string {
         return this.T.TempDir()
     }
 
+    // Parallel marks the test to run in parallel with other tests.
     func Parallel() {
         this.T.Parallel()
     }
 
+    // Helper marks the calling function as a test helper.
     func Helper() {
         this.T.Helper()
     }
 
+    // Cleanup registers fn to run after the test and its subtests finish.
     func Cleanup(fn func()) {
         this.T.Cleanup(fn)
     }

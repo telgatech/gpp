@@ -16,9 +16,8 @@ import (
 	"sync"
 )
 
-annotation (
-	Path(pattern string) on template
-)
+// Path associates a source template with a request path pattern for Context.HTML.
+annotation Path(pattern string) on template
 
 type templateRenderer func(io.Writer, map[string]string, ...any) error
 
@@ -51,8 +50,10 @@ type functionRegistry struct {
 	generation uint64
 }
 
+// Funcs contains custom functions available to templates in every scope.
 var Funcs = functionRegistry{values: map[string]any{}}
 
+// Add registers a template function by inferred name or by explicit name and function.
 func (registry *functionRegistry) Add(values ...any) error {
 	var name string
 	var function any
@@ -84,6 +85,7 @@ func (registry *functionRegistry) Add(values ...any) error {
 	return nil
 }
 
+// Has reports whether a function with name is registered.
 func (registry *functionRegistry) Has(name string) bool {
 	registry.RLock()
 	defer registry.RUnlock()
@@ -91,6 +93,7 @@ func (registry *functionRegistry) Has(name string) bool {
 	return ok
 }
 
+// Remove unregisters name, returning an error when it is not registered.
 func (registry *functionRegistry) Remove(name string) error {
 	registry.Lock()
 	defer registry.Unlock()
@@ -112,6 +115,7 @@ func (registry *functionRegistry) snapshot() map[string]any {
 	return result
 }
 
+// Snapshot returns a shallow copy of the registered function map.
 func (registry *functionRegistry) Snapshot() map[string]any {
 	return registry.snapshot()
 }
@@ -148,10 +152,12 @@ func templateRegistryKey(scope string, name string) string {
 	return scope + "\x00" + name
 }
 
+// Register registers a renderer by name and optional request path pattern in the default scope.
 func Register(name string, pattern string, render templateRenderer) error {
 	return RegisterIn("", name, pattern, render)
 }
 
+// RegisterIn registers a renderer by name and optional request path pattern in scope.
 func RegisterIn(scope string, name string, pattern string, render templateRenderer) error {
 	if name == "" || render == nil {
 		return errors.New("template registration requires a name and renderer")
@@ -172,10 +178,12 @@ func RegisterIn(scope string, name string, pattern string, render templateRender
 	return nil
 }
 
+// Execute renders a registered or inline template into writer in the default scope.
 func Execute(writer io.Writer, key string, args ...any) error {
 	return ExecuteIn("", writer, key, args...)
 }
 
+// HasIn reports whether name is registered in scope.
 func HasIn(scope string, name string) bool {
 	templateRegistry.RLock()
 	defer templateRegistry.RUnlock()
@@ -183,6 +191,7 @@ func HasIn(scope string, name string) bool {
 	return exists
 }
 
+// ExecuteIn renders a path-matched, named, or inline template into writer in scope.
 func ExecuteIn(scope string, writer io.Writer, key string, args ...any) error {
 	templateRegistry.RLock()
 	if strings.Contains(key, "/") {
@@ -209,10 +218,12 @@ func Render(writer io.Writer, key string, args ...any) error {
 	return Execute(writer, key, args...)
 }
 
+// RegisterManaged registers a renderer and records its source file for reloads.
 func RegisterManaged(name string, pattern string, source string, render templateRenderer) error {
 	return RegisterManagedIn("", name, pattern, source, render)
 }
 
+// RegisterManagedIn registers a scoped renderer and records its source file for reloads.
 func RegisterManagedIn(scope string, name string, pattern string, source string, render templateRenderer) error {
 	if err := RegisterIn(scope, name, pattern, render); err != nil {
 		return err
@@ -230,6 +241,7 @@ func RegisterManagedIn(scope string, name string, pattern string, source string,
 	return nil
 }
 
+// ManagedSourcePaths returns the sorted unique source paths of managed file templates.
 func ManagedSourcePaths() []string {
 	templateRegistry.RLock()
 	defer templateRegistry.RUnlock()
@@ -247,6 +259,7 @@ func ManagedSourcePaths() []string {
 	return paths
 }
 
+// Reload rereads registered sources in every template scope.
 func Reload() error {
 	templateRegistry.RLock()
 	scopes := map[string]bool{}
@@ -267,6 +280,7 @@ func Reload() error {
 	return nil
 }
 
+// ReloadIn rereads registered sources in scope.
 func ReloadIn(scope string) error {
 	templateRegistry.RLock()
 	sources := []templateSource{}
@@ -330,6 +344,7 @@ func ReloadIn(scope string) error {
 	return nil
 }
 
+// Param returns the path parameter matched by the current template route.
 func Param(name string) string {
 	return ""
 }
@@ -385,10 +400,12 @@ func addRegisteredTemplateFunctions(functions htmltemplate.FuncMap, params map[s
 	}
 }
 
+// LoadFile parses and registers template declarations from a file or filesystem source.
 func LoadFile(source any, names ...string) error {
 	return LoadFileIn("", source, names...)
 }
 
+// LoadFileIn parses and registers template declarations from a file in scope.
 func LoadFileIn(scope string, source any, names ...string) error {
 	data, displayName, err := readTemplateFile(source, names...)
 	if err != nil {
@@ -411,10 +428,12 @@ func LoadFileIn(scope string, source any, names ...string) error {
 	return nil
 }
 
+// LoadDir loads template declarations from a directory or filesystem into the default scope.
 func LoadDir(source any) error {
 	return LoadDirIn("", source)
 }
 
+// LoadDirIn loads template declarations from a directory or filesystem into scope.
 func LoadDirIn(scope string, source any) error {
 	var descriptor templateSource
 	switch value := source.(type) {

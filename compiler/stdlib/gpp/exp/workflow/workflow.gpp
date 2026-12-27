@@ -7,7 +7,8 @@ import (
     std "gpp/std"
 )
 
-// State declares one state in a state machine.
+// State declares one state in a state machine. The first state is the initial
+// state; terminal states acknowledge the message when their action succeeds.
 type State struct {
     Name string
     Terminal bool
@@ -15,14 +16,16 @@ type State struct {
     HasRetries bool
 }
 
-// Transition routes a state and its completed event to another state.
+// Transition routes a state and its completed event to another state. Each
+// From and On pair must be unique.
 type Transition struct {
     From string
     On string
     To string
 }
 
-// Wait pauses a state until its signal arrives or its timeout expires.
+// Wait pauses a state until its signal arrives or its positive timeout expires.
+// On timeout, TimeoutEvent is dispatched through the ordinary transition table.
 type Wait struct {
     State string
     Signal string
@@ -39,21 +42,27 @@ type gppStateMachineHooks interface {
 }
 
 // Message adds durable state-machine execution to a serializable queue message.
+// Each successful transition is checkpointed before the next state runs; work
+// may execute again after a crash before a checkpoint is synced.
 class Message : queue.Message {
     CurrentState string
 
+    // _states declares valid states; the first state is the initial state.
     func _states() []State @{std.Hook} {
         return []State{}
     }
 
+    // _transitions maps completed state/event pairs to their next state.
     func _transitions() []Transition @{std.Hook} {
         return []Transition{}
     }
 
+    // _waits declares states that pause for a signal or timeout.
     func _waits() []Wait @{std.Hook} {
         return []Wait{}
     }
 
+    // _execute runs one state's action and returns the event used for transition routing.
     func _execute(state string) (string, error) @{std.Hook} {
         return "", fmt.Errorf("workflow: message subclasses must implement _execute(state)")
     }

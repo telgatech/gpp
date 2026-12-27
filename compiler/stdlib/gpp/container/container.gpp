@@ -4,12 +4,14 @@ package gpp.container
 class Set[T comparable] {
 	items map[T]bool
 
+	// New creates a set populated with values.
 	static func New[U comparable](values ...U) Set[U] {
 		var set Set[U]
 		set.Add(values...)
 		return set
 	}
 
+	// Add inserts values and reports whether at least one new value was added.
 	func Add(values ...T) bool {
 		changed := false
 		for _, value := range values {
@@ -25,6 +27,7 @@ class Set[T comparable] {
 		return changed
 	}
 
+	// Remove deletes value and reports whether it was present.
 	func Remove(value T) bool {
 		if _, found := this.items[value]; !found {
 			return false
@@ -33,23 +36,28 @@ class Set[T comparable] {
 		return true
 	}
 
+	// Contains reports whether value is in the set.
 	func Contains(value T) bool {
 		_, found := this.items[value]
 		return found
 	}
 
+	// Len returns the number of values in the set.
 	func Len() int {
 		return len(this.items)
 	}
 
+	// IsEmpty reports whether the set contains no values.
 	func IsEmpty() bool {
 		return len(this.items) == 0
 	}
 
+	// Clear removes every value from the set.
 	func Clear() {
 		this.items = nil
 	}
 
+	// Values returns the set values in unspecified order.
 	func Values() []T {
 		values := make([]T, 0, len(this.items))
 		for value := range this.items {
@@ -112,6 +120,7 @@ class OrderedMap[K comparable, V any] {
 	indexes map[K]int
 	size int
 
+	// Set inserts or replaces a value. Replacing a key keeps its insertion position.
 	func Set(key K, value V) {
 		if index, found := this.indexes[key]; found {
 			this.entries[index].Value = value
@@ -129,6 +138,7 @@ class OrderedMap[K comparable, V any] {
 		this.size++
 	}
 
+	// Get returns the value and true when key exists, or the zero value and false otherwise.
 	func Get(key K) (V, bool) {
 		index, found := this.indexes[key]
 		if !found {
@@ -138,11 +148,13 @@ class OrderedMap[K comparable, V any] {
 		return this.entries[index].Value, true
 	}
 
+	// Contains reports whether key exists.
 	func Contains(key K) bool {
 		_, found := this.indexes[key]
 		return found
 	}
 
+	// Delete removes key and reports whether it existed.
 	func Delete(key K) bool {
 		index, found := this.indexes[key]
 		if !found {
@@ -166,20 +178,24 @@ class OrderedMap[K comparable, V any] {
 		return true
 	}
 
+	// Len returns the number of key/value pairs.
 	func Len() int {
 		return this.size
 	}
 
+	// IsEmpty reports whether the map has no entries.
 	func IsEmpty() bool {
 		return this.size == 0
 	}
 
+	// Clear removes every entry.
 	func Clear() {
 		this.entries = nil
 		this.indexes = nil
 		this.size = 0
 	}
 
+	// Keys returns a snapshot of keys in insertion order.
 	func Keys() []K {
 		keys := make([]K, 0, this.size)
 		for _, entry := range this.entries {
@@ -190,6 +206,7 @@ class OrderedMap[K comparable, V any] {
 		return keys
 	}
 
+	// Values returns a snapshot of values in key insertion order.
 	func Values() []V {
 		values := make([]V, 0, this.size)
 		for _, entry := range this.entries {
@@ -200,6 +217,7 @@ class OrderedMap[K comparable, V any] {
 		return values
 	}
 
+	// Entries returns a snapshot of key/value pairs in insertion order.
 	func Entries() []OrderedMapEntry[K, V] {
 		entries := make([]OrderedMapEntry[K, V], 0, this.size)
 		for _, entry := range this.entries {
@@ -232,6 +250,7 @@ class OrderedMap[K comparable, V any] {
 class Stack[T] {
 	items []T
 
+	// New creates a stack with values in the order they will be popped.
 	static func New[U any](values ...U) Stack[U] {
 		var stack Stack[U]
 		for _, value := range values {
@@ -240,10 +259,12 @@ class Stack[T] {
 		return stack
 	}
 
+	// Push adds value to the top of the stack.
 	func Push(value T) {
 		this.items = append(this.items, value)
 	}
 
+	// Pop removes and returns the top value, or the zero value and false when empty.
 	func Pop() (T, bool) {
 		if len(this.items) == 0 {
 			var zero T
@@ -258,6 +279,7 @@ class Stack[T] {
 		return value, true
 	}
 
+	// Peek returns the top value without removing it, or the zero value and false when empty.
 	func Peek() (T, bool) {
 		if len(this.items) == 0 {
 			var zero T
@@ -266,14 +288,17 @@ class Stack[T] {
 		return this.items[len(this.items)-1], true
 	}
 
+	// Len returns the number of values in the stack.
 	func Len() int {
 		return len(this.items)
 	}
 
+	// IsEmpty reports whether the stack contains no values.
 	func IsEmpty() bool {
 		return len(this.items) == 0
 	}
 
+	// Clear removes every value from the stack.
 	func Clear() {
 		this.items = nil
 	}
@@ -286,6 +311,7 @@ class Deque[T] {
 	head int
 	size int
 
+	// New creates a deque containing values from front to back.
 	static func New[U any](values ...U) Deque[U] {
 		var deque Deque[U]
 		for _, value := range values {
@@ -309,6 +335,7 @@ class Deque[T] {
 		this.head = 0
 	}
 
+	// PushFront adds value to the front of the deque.
 	func PushFront(value T) {
 		if this.size == len(this.items) {
 			this.grow()
@@ -318,6 +345,7 @@ class Deque[T] {
 		this.size++
 	}
 
+	// PushBack adds value to the back of the deque.
 	func PushBack(value T) {
 		if this.size == len(this.items) {
 			this.grow()
@@ -327,6 +355,7 @@ class Deque[T] {
 		this.size++
 	}
 
+	// PopFront removes and returns the front value, or the zero value and false when empty.
 	func PopFront() (T, bool) {
 		if this.size == 0 {
 			var zero T
@@ -344,6 +373,7 @@ class Deque[T] {
 		return value, true
 	}
 
+	// PopBack removes and returns the back value, or the zero value and false when empty.
 	func PopBack() (T, bool) {
 		if this.size == 0 {
 			var zero T
@@ -361,6 +391,7 @@ class Deque[T] {
 		return value, true
 	}
 
+	// Front returns the front value without removing it, or the zero value and false when empty.
 	func Front() (T, bool) {
 		if this.size == 0 {
 			var zero T
@@ -369,6 +400,7 @@ class Deque[T] {
 		return this.items[this.head], true
 	}
 
+	// Back returns the back value without removing it, or the zero value and false when empty.
 	func Back() (T, bool) {
 		if this.size == 0 {
 			var zero T
@@ -378,14 +410,17 @@ class Deque[T] {
 		return this.items[index], true
 	}
 
+	// Len returns the number of values in the deque.
 	func Len() int {
 		return this.size
 	}
 
+	// IsEmpty reports whether the deque contains no values.
 	func IsEmpty() bool {
 		return this.size == 0
 	}
 
+	// Clear removes every value from the deque.
 	func Clear() {
 		this.items = nil
 		this.head = 0
@@ -398,6 +433,7 @@ class Deque[T] {
 class Queue[T] {
 	items Deque[T]
 
+	// New creates a queue containing values in dequeue order.
 	static func New[U any](values ...U) Queue[U] {
 		var queue Queue[U]
 		for _, value := range values {
@@ -406,26 +442,32 @@ class Queue[T] {
 		return queue
 	}
 
+	// Enqueue adds value to the back of the queue.
 	func Enqueue(value T) {
 		this.items.PushBack(value)
 	}
 
+	// Dequeue removes and returns the front value, or the zero value and false when empty.
 	func Dequeue() (T, bool) {
 		return this.items.PopFront()
 	}
 
+	// Peek returns the front value without removing it, or the zero value and false when empty.
 	func Peek() (T, bool) {
 		return this.items.Front()
 	}
 
+	// Len returns the number of values in the queue.
 	func Len() int {
 		return this.items.Len()
 	}
 
+	// IsEmpty reports whether the queue contains no values.
 	func IsEmpty() bool {
 		return this.items.IsEmpty()
 	}
 
+	// Clear removes every value from the queue.
 	func Clear() {
 		this.items.Clear()
 	}
@@ -446,6 +488,7 @@ class List[T] {
 	freeHead int
 	size int
 
+	// New creates a list containing values from front to back.
 	static func New[U any](values ...U) List[U] {
 		var list List[U]
 		for _, value := range values {
@@ -486,6 +529,7 @@ class List[T] {
 		return value
 	}
 
+	// PushFront inserts value before the current first element.
 	func PushFront(value T) {
 		index := this.allocate(value, 0, this.head)
 		if this.head == 0 {
@@ -497,6 +541,7 @@ class List[T] {
 		this.size++
 	}
 
+	// PushBack inserts value after the current last element.
 	func PushBack(value T) {
 		index := this.allocate(value, this.tail, 0)
 		if this.tail == 0 {
@@ -508,6 +553,7 @@ class List[T] {
 		this.size++
 	}
 
+	// PopFront removes and returns the first value, or the zero value and false when empty.
 	func PopFront() (T, bool) {
 		if this.head == 0 {
 			var zero T
@@ -524,6 +570,7 @@ class List[T] {
 		return this.release(index), true
 	}
 
+	// PopBack removes and returns the last value, or the zero value and false when empty.
 	func PopBack() (T, bool) {
 		if this.tail == 0 {
 			var zero T
@@ -540,6 +587,7 @@ class List[T] {
 		return this.release(index), true
 	}
 
+	// Front returns the first value without removing it, or the zero value and false when empty.
 	func Front() (T, bool) {
 		if this.head == 0 {
 			var zero T
@@ -548,6 +596,7 @@ class List[T] {
 		return this.nodes[this.head].Value, true
 	}
 
+	// Back returns the last value without removing it, or the zero value and false when empty.
 	func Back() (T, bool) {
 		if this.tail == 0 {
 			var zero T
@@ -556,14 +605,17 @@ class List[T] {
 		return this.nodes[this.tail].Value, true
 	}
 
+	// Len returns the number of values in the list.
 	func Len() int {
 		return this.size
 	}
 
+	// IsEmpty reports whether the list contains no values.
 	func IsEmpty() bool {
 		return this.size == 0
 	}
 
+	// Clear removes every value from the list.
 	func Clear() {
 		this.nodes = nil
 		this.head = 0
@@ -572,6 +624,7 @@ class List[T] {
 		this.size = 0
 	}
 
+	// Values returns a snapshot of values from front to back.
 	func Values() []T {
 		values := make([]T, 0, this.size)
 		for index := this.head; index != 0; index = this.nodes[index].Next {
@@ -595,6 +648,7 @@ class Ring[T] {
 	current *ringNode[T]
 	size int
 
+	// New creates a ring containing values from first to last; the first value becomes current.
 	static func New[U any](values ...U) Ring[U] {
 		var ring Ring[U]
 		for _, value := range values {
@@ -603,6 +657,7 @@ class Ring[T] {
 		return ring
 	}
 
+	// PushFront inserts value before the current first element.
 	func PushFront(value T) {
 		var node ringNode[T]
 		node.Value = value
@@ -624,6 +679,7 @@ class Ring[T] {
 		this.size++
 	}
 
+	// PushBack inserts value after the current last element.
 	func PushBack(value T) {
 		var node ringNode[T]
 		node.Value = value
@@ -645,6 +701,7 @@ class Ring[T] {
 		this.size++
 	}
 
+	// Current returns the current value, or the zero value and false when empty.
 	func Current() (T, bool) {
 		if this.current == nil {
 			var zero T
@@ -653,6 +710,7 @@ class Ring[T] {
 		return this.current.Value, true
 	}
 
+	// Next advances the current position and returns its value, wrapping at the end.
 	func Next() (T, bool) {
 		if this.current == nil {
 			var zero T
@@ -662,6 +720,7 @@ class Ring[T] {
 		return this.current.Value, true
 	}
 
+	// Prev moves the current position backward and returns its value, wrapping at the beginning.
 	func Prev() (T, bool) {
 		if this.current == nil {
 			var zero T
@@ -671,6 +730,7 @@ class Ring[T] {
 		return this.current.Value, true
 	}
 
+	// Move advances by steps, wrapping in either direction, and returns the new current value.
 	func Move(steps int) (T, bool) {
 		if this.current == nil {
 			var zero T
@@ -688,6 +748,7 @@ class Ring[T] {
 		return this.current.Value, true
 	}
 
+	// RemoveCurrent removes the current value and selects its successor, or clears the current position when empty.
 	func RemoveCurrent() (T, bool) {
 		if this.current == nil {
 			var zero T
@@ -720,14 +781,17 @@ class Ring[T] {
 		return value, true
 	}
 
+	// Len returns the number of values in the ring.
 	func Len() int {
 		return this.size
 	}
 
+	// IsEmpty reports whether the ring contains no values.
 	func IsEmpty() bool {
 		return this.size == 0
 	}
 
+	// Clear removes every value and resets the current position.
 	func Clear() {
 		this.first = nil
 		this.last = nil
@@ -735,6 +799,7 @@ class Ring[T] {
 		this.size = 0
 	}
 
+	// Values returns a snapshot from the first value to the last, independent of the current position.
 	func Values() []T {
 		values := make([]T, 0, this.size)
 		if this.first == nil {
@@ -750,11 +815,12 @@ class Ring[T] {
 }
 
 // PriorityQueue is a typed binary heap ordered by its less function.
-// Construct it with PriorityQueue[T](less); its zero value is not usable.
+// Construct it with `PriorityQueue[T](less)`; its zero value is not usable.
 class PriorityQueue[T] {
 	items []T
 	less func(T, T) bool
 
+	// New creates a priority queue ordered by less and inserts any initial values.
 	static func New[U any](less func(U, U) bool, values ...U) *PriorityQueue[U] {
 		if less == nil {
 			panic("gpp/container: priority queue comparator is nil")
@@ -768,11 +834,13 @@ class PriorityQueue[T] {
 		return &queue
 	}
 
+	// Push inserts value according to the queue's less comparator.
 	func Push(value T) {
 		this.items = append(this.items, value)
 		this.siftUp(len(this.items) - 1)
 	}
 
+	// Pop removes and returns the highest-priority value, or the zero value and false when empty.
 	func Pop() (T, bool) {
 		if len(this.items) == 0 {
 			var zero T
@@ -792,6 +860,7 @@ class PriorityQueue[T] {
 		return value, true
 	}
 
+	// Peek returns the highest-priority value without removing it, or the zero value and false when empty.
 	func Peek() (T, bool) {
 		if len(this.items) == 0 {
 			var zero T
@@ -800,14 +869,17 @@ class PriorityQueue[T] {
 		return this.items[0], true
 	}
 
+	// Len returns the number of queued values.
 	func Len() int {
 		return len(this.items)
 	}
 
+	// IsEmpty reports whether the queue contains no values.
 	func IsEmpty() bool {
 		return len(this.items) == 0
 	}
 
+	// Clear removes every queued value.
 	func Clear() {
 		this.items = nil
 	}
@@ -843,6 +915,8 @@ class PriorityQueue[T] {
 	}
 }
 
+// NewPriorityQueue creates a queue ordered by less and inserts any initial values.
+// less must be non-nil and define a consistent strict ordering.
 func NewPriorityQueue[T](less func(T, T) bool, values ...T) *PriorityQueue[T] {
 	return PriorityQueue.New[T](less, values...)
 }

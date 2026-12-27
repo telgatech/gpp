@@ -36,175 +36,29 @@ The zero values of `Set`, `OrderedMap`, `Stack`, `Queue`, `Deque`, `List`, and
 `Ring` are ready to use. A `PriorityQueue` needs an ordering function, so pass
 one when constructing it with `NewPriorityQueue[T](comparator)`.
 
-## Set
+## Examples
 
-`Set[T comparable]` uses Go's built-in map storage. `Add` and `Remove` report
-whether they changed the set. `Add` accepts any number of values and returns
-true if at least one new value was added. Duplicate values are ignored.
-`Clear` empties the set, and the set can be reused afterward:
+The zero values of the regular containers are ready to use. Use `Set` for
+membership, `OrderedMap` when traversal order matters, and `Queue` for
+first-in, first-out work:
 
 ```gpp
 var seen container.Set[string]
-seen.Add("request-42", "request-43", "request-42")
-seen.Add("request-44", "request-45")
+seen.Add("request-42", "request-43")
 
-if seen.Add("request-46") {
-    println("first time seen")
-}
-
-if seen.Contains("request-42") {
-    println("already recorded")
-}
-
-values := seen.Values()
-seen.Clear()
-```
-
-`Values` returns a new slice. Its ordering is unspecified.
-
-The full API is `New[U comparable](values ...U)`, `Add(values ...T)`,
-`Remove(value)`, `Contains(value)`, `Len()`, `IsEmpty()`, `Clear()`,
-`Values()`, `Union(other)`, `Intersect(other)`, and `Minus(other)`.
-
-Set operations return new sets and leave both inputs unchanged:
-
-```gpp
-var allowed container.Set[string]
-allowed.Add("read")
-allowed.Add("write")
-
-var requested container.Set[string]
-requested.Add("write")
-requested.Add("admin")
-
-all := allowed.Union(requested)        // read, write, admin
-shared := allowed.Intersect(requested) // write
-missing := requested.Minus(allowed)    // admin
-```
-
-## Ordered map
-
-`OrderedMap[K, V]` provides map lookup while keeping keys in insertion order.
-Updating an existing key keeps its position; deleting and adding it again
-moves it to the end. The zero value is ready to use:
-
-```gpp
 var settings container.OrderedMap[string, int]
 settings.Set("retries", 3)
 settings.Set("timeout", 10)
-settings.Set("retries", 5)
+keys := settings.Keys() // [retries timeout]
 
-value, found := settings.Get("retries") // 5, true
-fmt.Println(settings.Keys())            // [retries timeout]
-
-entries := settings.Entries()
-
-for _, entry := range entries {
-    fmt.Printf("%s=%d ", entry.Key, entry.Value)
-}
-```
-
-`Get` returns `(zero, false)` for a missing key. `Keys` and `Values` return
-new slices in insertion order. `Entries` returns a snapshot slice of
-`OrderedMapEntry` values with public `Key` and `Value` fields. Iterate over the
-snapshot with GPP's `for range` syntax.
-
-The full API is `Set(key, value)`, `Get(key)`, `Contains(key)`, `Delete(key)`,
-`Len()`, `IsEmpty()`, `Clear()`, `Keys()`, `Values()`, and `Entries()`. There is
-no constructor; the zero value is ready to use.
-
-## Stack and queue
-
-Use a stack for depth-first work and a queue for first-in, first-out work.
-Push or enqueue values in insertion order. Empty pops and peeks return the zero
-value and `false`:
-
-```gpp
 var tasks container.Queue[string]
 tasks.Enqueue("compile")
 tasks.Enqueue("package")
-
 next, ok := tasks.Dequeue() // "compile", true
-
-var undo container.Stack[string]
-undo.Push("edit file")
-action, ok := undo.Pop() // "edit file", true
 ```
 
-Both types expose `Len`, `IsEmpty`, and `Clear`.
-
-`Stack` also provides `New[U any](values ...U)`, `Push(value)`, `Pop()`, and
-`Peek()`. `Queue` provides `New[U any](values ...U)`, `Enqueue(value)`,
-`Dequeue()`, and `Peek()`.
-
-## Deque
-
-A deque supports operations at both ends. Push and pop operations are
-amortized O(1):
-
-```gpp
-var recent container.Deque[string]
-recent.PushBack("current")
-recent.PushBack("older")
-
-newest, hasNewest := recent.PopFront()
-oldest, hasOldest := recent.PopBack()
-```
-
-`Front` and `Back` inspect either endpoint without removing it. An empty deque
-returns `(zero, false)` from `PopFront`, `PopBack`, `Front`, and `Back`.
-It also provides `New[U any](values ...U)`, `Len()`, `IsEmpty()`, and `Clear()`.
-
-## List
-
-`List[T]` is a typed doubly linked list. Endpoint insertions and removals are
-O(1). It does not expose node handles, which keeps its internal links private:
-
-```gpp
-var history container.List[string]
-history.PushBack("created")
-history.PushBack("validated")
-history.PushFront("received")
-
-steps := history.Values() // ["received", "created", "validated"]
-last, ok := history.PopBack()
-```
-
-`Values` returns a new front-to-back slice. `Front`, `Back`, `PopFront`, and
-`PopBack` return `(zero, false)` when the list is empty.
-The full API also includes `New[U any](values ...U)`, `PushFront(value)`,
-`PushBack(value)`, `Len()`, `IsEmpty()`, and `Clear()`.
-
-## Ring
-
-`Ring[T]` stores a circular doubly linked sequence. It is useful when work
-should cycle through a set of values, such as a round-robin schedule. The zero
-value is ready to use. The first inserted value becomes current:
-
-```gpp
-var schedule container.Ring[string]
-schedule.PushBack("compile")
-schedule.PushBack("test")
-schedule.PushBack("package")
-
-current, hasCurrent := schedule.Current() // "compile", true
-next, hasNext := schedule.Next()          // "test", true
-previous, hasPrevious := schedule.Prev()  // "compile", true
-schedule.Move(-1)                          // wraps to "package"
-```
-
-`Next` and `Prev` move the current position and wrap around the ring. `Move`
-accepts positive or negative steps. `RemoveCurrent` removes the current value
-and makes its successor current. `Values` returns the sequence from its first
-value to its last, independent of the current position.
-The full API also includes `New[U any](values ...U)`, `PushFront(value)`,
-`PushBack(value)`, `Len()`, `IsEmpty()`, and `Clear()`.
-
-## Priority queue
-
-Provide a comparator that returns `true` when its first argument has higher
-priority. A less-than comparator creates a min-first queue; a greater-than
-comparator creates a max-first queue:
+Pass a comparator to `NewPriorityQueue`; the comparator decides which element
+comes out first:
 
 ```gpp
 queue := container.NewPriorityQueue[int](func(left, right int) bool {
@@ -212,27 +66,11 @@ queue := container.NewPriorityQueue[int](func(left, right int) bool {
 })
 queue.Push(8)
 queue.Push(3)
-queue.Push(5)
-
 next, ok := queue.Pop() // 3, true
 ```
 
-The comparator must define a consistent strict ordering and must not be nil.
-Passing nil panics during construction. Empty `Peek` and `Pop` return
-`(zero, false)`.
-`NewPriorityQueue` accepts optional initial values after the comparator. The
-queue also provides `Push(value)`, `Len()`, `IsEmpty()`, and `Clear()`.
-
-## Shared behavior
-
-All containers are single-goroutine by default; protect shared access with
-ordinary Go synchronization. `Clear` removes stored elements. Container
-operations do not return errors for empty reads or removals. Values are copied
-using normal Go assignment semantics, so containers do not deep-copy pointers,
-slices, maps, or other referenced values inside an element.
-
-The runnable example in [Examples](/examples/containers-gpp)
-shows each type in use.
+Containers do not synchronize concurrent access. Values use normal Go
+assignment semantics, so referenced values inside an element are not deep-copied.
 
 <!-- generated-library-api:start -->
 
@@ -242,250 +80,603 @@ Generated from the bundled source for `gpp/container`. This section lists export
 
 ### Classes
 
-#### `Deque`
-
-Deque is a double-ended queue backed by a growable circular slice.
-Its zero value is ready to use.
-
-
-```gpp
-class Deque
-```
-
-**Methods**
-
-- `func PushFront(value T)`
-- `func PushBack(value T)`
-- `func PopFront() (T, bool)`
-- `func PopBack() (T, bool)`
-- `func Front() (T, bool)`
-- `func Back() (T, bool)`
-- `func Len() int`
-- `func IsEmpty() bool`
-- `func Clear()`
-
-
-**Static methods**
-
-- `static func Deque.New[U any](values ...U) Deque[U]`
-
-Defined in [container.gpp:282](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L282).
-
-#### `List`
-
-List is a doubly linked list with typed nodes. Its zero value is ready to use.
-
-
-```gpp
-class List
-```
-
-**Methods**
-
-- `func PushFront(value T)`
-- `func PushBack(value T)`
-- `func PopFront() (T, bool)`
-- `func PopBack() (T, bool)`
-- `func Front() (T, bool)`
-- `func Back() (T, bool)`
-- `func Len() int`
-- `func IsEmpty() bool`
-- `func Clear()`
-- `func Values() []T`
-
-
-**Static methods**
-
-- `static func List.New[U any](values ...U) List[U]`
-
-Defined in [container.gpp:441](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L441).
-
-#### `OrderedMap`
-
-OrderedMap maps keys to values while preserving insertion order. Its zero value is ready to use.
-
-
-```gpp
-class OrderedMap
-```
-
-**Methods**
-
-- `func Set(key K, value V)`
-- `func Get(key K) (V, bool)`
-- `func Contains(key K) bool`
-- `func Delete(key K) bool`
-- `func Len() int`
-- `func IsEmpty() bool`
-- `func Clear()`
-- `func Keys() []K`
-- `func Values() []V`
-- `func Entries() []OrderedMapEntry[K, V]`
-
-Defined in [container.gpp:109](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L109).
-
-#### `OrderedMapEntry`
-
-OrderedMapEntry is one key/value pair returned by OrderedMap.Entries.
-
-
-```gpp
-class OrderedMapEntry
-```
-
-**Fields**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `Key` | `K` |  |
-| `Value` | `V` |  |
-
-Defined in [container.gpp:103](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L103).
-
-#### `PriorityQueue`
-
-PriorityQueue is a typed binary heap ordered by its less function.
-Construct it with PriorityQueue[T](less); its zero value is not usable.
-
-
-```gpp
-class PriorityQueue
-```
-
-**Methods**
-
-- `func Push(value T)`
-- `func Pop() (T, bool)`
-- `func Peek() (T, bool)`
-- `func Len() int`
-- `func IsEmpty() bool`
-- `func Clear()`
-
-
-**Static methods**
-
-- `static func PriorityQueue.New[U any](less func(U, U) bool, values ...U) *PriorityQueue[U]`
-
-Defined in [container.gpp:752](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L752).
-
-#### `Queue`
-
-Queue is a first-in, first-out container implemented using Deque.
-Its zero value is ready to use.
-
-
-```gpp
-class Queue
-```
-
-**Methods**
-
-- `func Enqueue(value T)`
-- `func Dequeue() (T, bool)`
-- `func Peek() (T, bool)`
-- `func Len() int`
-- `func IsEmpty() bool`
-- `func Clear()`
-
-
-**Static methods**
-
-- `static func Queue.New[U any](values ...U) Queue[U]`
-
-Defined in [container.gpp:396](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L396).
-
-#### `Ring`
-
-Ring stores values in a circular doubly linked sequence. Its zero value is ready to use.
-
-
-```gpp
-class Ring
-```
-
-**Methods**
-
-- `func PushFront(value T)`
-- `func PushBack(value T)`
-- `func Current() (T, bool)`
-- `func Next() (T, bool)`
-- `func Prev() (T, bool)`
-- `func Move(steps int) (T, bool)`
-- `func RemoveCurrent() (T, bool)`
-- `func Len() int`
-- `func IsEmpty() bool`
-- `func Clear()`
-- `func Values() []T`
-
-
-**Static methods**
-
-- `static func Ring.New[U any](values ...U) Ring[U]`
-
-Defined in [container.gpp:591](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L591).
-
-#### `Set`
-
-Set is a map-backed set whose zero value is ready to use.
-
-
-```gpp
-class Set
-```
-
-**Methods**
-
-- `func Add(values ...T) bool`
-- `func Remove(value T) bool`
-- `func Contains(value T) bool`
-- `func Len() int`
-- `func IsEmpty() bool`
-- `func Clear()`
-- `func Values() []T`
-- `func Union(other Set[T]) Set[T]` — Union returns a new set containing values from either set.
-- `func Intersect(other Set[T]) Set[T]` — Intersect returns a new set containing values present in both sets.
-- `func Minus(other Set[T]) Set[T]` — Minus returns a new set containing values in this set but not in other.
-
-
-**Static methods**
-
-- `static func Set.New[U comparable](values ...U) Set[U]`
-
-Defined in [container.gpp:3](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L3).
-
-#### `Stack`
-
-Stack is a last-in, first-out container. Its zero value is ready to use.
-
-
-```gpp
-class Stack
-```
-
-**Methods**
-
-- `func Push(value T)`
-- `func Pop() (T, bool)`
-- `func Peek() (T, bool)`
-- `func Len() int`
-- `func IsEmpty() bool`
-- `func Clear()`
-
-
-**Static methods**
-
-- `static func Stack.New[U any](values ...U) Stack[U]`
-
-Defined in [container.gpp:231](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L231).
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class Deque</code></p>
+<div class="api-declaration-description">
+<p>Deque is a double-ended queue backed by a growable circular slice.
+Its zero value is ready to use.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func PushFront(value T)</code></p>
+<div class="api-signature-description">
+<p>PushFront adds value to the front of the deque.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func PushBack(value T)</code></p>
+<div class="api-signature-description">
+<p>PushBack adds value to the back of the deque.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func PopFront() (T, bool)</code></p>
+<div class="api-signature-description">
+<p>PopFront removes and returns the front value, or the zero value and false when empty.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func PopBack() (T, bool)</code></p>
+<div class="api-signature-description">
+<p>PopBack removes and returns the back value, or the zero value and false when empty.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Front() (T, bool)</code></p>
+<div class="api-signature-description">
+<p>Front returns the front value without removing it, or the zero value and false when empty.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Back() (T, bool)</code></p>
+<div class="api-signature-description">
+<p>Back returns the back value without removing it, or the zero value and false when empty.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Len() int</code></p>
+<div class="api-signature-description">
+<p>Len returns the number of values in the deque.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func IsEmpty() bool</code></p>
+<div class="api-signature-description">
+<p>IsEmpty reports whether the deque contains no values.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Clear()</code></p>
+<div class="api-signature-description">
+<p>Clear removes every value from the deque.</p>
+</div>
+</div>
+<p><strong>Static methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>static func Deque.New[U any](values ...U) Deque[U]</code></p>
+<div class="api-signature-description">
+<p>New creates a deque containing values from front to back.</p>
+</div>
+</div>
+</div>
+</div>
+
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class List</code></p>
+<div class="api-declaration-description">
+<p>List is a doubly linked list with typed nodes. Its zero value is ready to use.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func PushFront(value T)</code></p>
+<div class="api-signature-description">
+<p>PushFront inserts value before the current first element.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func PushBack(value T)</code></p>
+<div class="api-signature-description">
+<p>PushBack inserts value after the current last element.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func PopFront() (T, bool)</code></p>
+<div class="api-signature-description">
+<p>PopFront removes and returns the first value, or the zero value and false when empty.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func PopBack() (T, bool)</code></p>
+<div class="api-signature-description">
+<p>PopBack removes and returns the last value, or the zero value and false when empty.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Front() (T, bool)</code></p>
+<div class="api-signature-description">
+<p>Front returns the first value without removing it, or the zero value and false when empty.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Back() (T, bool)</code></p>
+<div class="api-signature-description">
+<p>Back returns the last value without removing it, or the zero value and false when empty.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Len() int</code></p>
+<div class="api-signature-description">
+<p>Len returns the number of values in the list.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func IsEmpty() bool</code></p>
+<div class="api-signature-description">
+<p>IsEmpty reports whether the list contains no values.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Clear()</code></p>
+<div class="api-signature-description">
+<p>Clear removes every value from the list.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Values() []T</code></p>
+<div class="api-signature-description">
+<p>Values returns a snapshot of values from front to back.</p>
+</div>
+</div>
+<p><strong>Static methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>static func List.New[U any](values ...U) List[U]</code></p>
+<div class="api-signature-description">
+<p>New creates a list containing values from front to back.</p>
+</div>
+</div>
+</div>
+</div>
+
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class OrderedMap</code></p>
+<div class="api-declaration-description">
+<p>OrderedMap maps keys to values while preserving insertion order. Its zero value is ready to use.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Set(key K, value V)</code></p>
+<div class="api-signature-description">
+<p>Set inserts or replaces a value. Replacing a key keeps its insertion position.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Get(key K) (V, bool)</code></p>
+<div class="api-signature-description">
+<p>Get returns the value and true when key exists, or the zero value and false otherwise.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Contains(key K) bool</code></p>
+<div class="api-signature-description">
+<p>Contains reports whether key exists.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Delete(key K) bool</code></p>
+<div class="api-signature-description">
+<p>Delete removes key and reports whether it existed.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Len() int</code></p>
+<div class="api-signature-description">
+<p>Len returns the number of key/value pairs.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func IsEmpty() bool</code></p>
+<div class="api-signature-description">
+<p>IsEmpty reports whether the map has no entries.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Clear()</code></p>
+<div class="api-signature-description">
+<p>Clear removes every entry.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Keys() []K</code></p>
+<div class="api-signature-description">
+<p>Keys returns a snapshot of keys in insertion order.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Values() []V</code></p>
+<div class="api-signature-description">
+<p>Values returns a snapshot of values in key insertion order.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Entries() []OrderedMapEntry[K, V]</code></p>
+<div class="api-signature-description">
+<p>Entries returns a snapshot of key/value pairs in insertion order.</p>
+</div>
+</div>
+</div>
+</div>
+
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class OrderedMapEntry</code></p>
+<div class="api-declaration-description">
+<p>OrderedMapEntry is one key/value pair returned by OrderedMap.Entries.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Fields</strong></p>
+<table tabindex="0">
+<thead>
+<tr>
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Key</code></td>
+<td><code>K</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Value</code></td>
+<td><code>V</code></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class PriorityQueue</code></p>
+<div class="api-declaration-description">
+<p>PriorityQueue is a typed binary heap ordered by its less function.
+Construct it with <code>PriorityQueue[T](less)</code>; its zero value is not usable.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Push(value T)</code></p>
+<div class="api-signature-description">
+<p>Push inserts value according to the queue's less comparator.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Pop() (T, bool)</code></p>
+<div class="api-signature-description">
+<p>Pop removes and returns the highest-priority value, or the zero value and false when empty.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Peek() (T, bool)</code></p>
+<div class="api-signature-description">
+<p>Peek returns the highest-priority value without removing it, or the zero value and false when empty.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Len() int</code></p>
+<div class="api-signature-description">
+<p>Len returns the number of queued values.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func IsEmpty() bool</code></p>
+<div class="api-signature-description">
+<p>IsEmpty reports whether the queue contains no values.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Clear()</code></p>
+<div class="api-signature-description">
+<p>Clear removes every queued value.</p>
+</div>
+</div>
+<p><strong>Static methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>static func PriorityQueue.New[U any](less func(U, U) bool, values ...U) *PriorityQueue[U]</code></p>
+<div class="api-signature-description">
+<p>New creates a priority queue ordered by less and inserts any initial values.</p>
+</div>
+</div>
+</div>
+</div>
+
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class Queue</code></p>
+<div class="api-declaration-description">
+<p>Queue is a first-in, first-out container implemented using Deque.
+Its zero value is ready to use.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Enqueue(value T)</code></p>
+<div class="api-signature-description">
+<p>Enqueue adds value to the back of the queue.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Dequeue() (T, bool)</code></p>
+<div class="api-signature-description">
+<p>Dequeue removes and returns the front value, or the zero value and false when empty.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Peek() (T, bool)</code></p>
+<div class="api-signature-description">
+<p>Peek returns the front value without removing it, or the zero value and false when empty.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Len() int</code></p>
+<div class="api-signature-description">
+<p>Len returns the number of values in the queue.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func IsEmpty() bool</code></p>
+<div class="api-signature-description">
+<p>IsEmpty reports whether the queue contains no values.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Clear()</code></p>
+<div class="api-signature-description">
+<p>Clear removes every value from the queue.</p>
+</div>
+</div>
+<p><strong>Static methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>static func Queue.New[U any](values ...U) Queue[U]</code></p>
+<div class="api-signature-description">
+<p>New creates a queue containing values in dequeue order.</p>
+</div>
+</div>
+</div>
+</div>
+
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class Ring</code></p>
+<div class="api-declaration-description">
+<p>Ring stores values in a circular doubly linked sequence. Its zero value is ready to use.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func PushFront(value T)</code></p>
+<div class="api-signature-description">
+<p>PushFront inserts value before the current first element.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func PushBack(value T)</code></p>
+<div class="api-signature-description">
+<p>PushBack inserts value after the current last element.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Current() (T, bool)</code></p>
+<div class="api-signature-description">
+<p>Current returns the current value, or the zero value and false when empty.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Next() (T, bool)</code></p>
+<div class="api-signature-description">
+<p>Next advances the current position and returns its value, wrapping at the end.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Prev() (T, bool)</code></p>
+<div class="api-signature-description">
+<p>Prev moves the current position backward and returns its value, wrapping at the beginning.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Move(steps int) (T, bool)</code></p>
+<div class="api-signature-description">
+<p>Move advances by steps, wrapping in either direction, and returns the new current value.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func RemoveCurrent() (T, bool)</code></p>
+<div class="api-signature-description">
+<p>RemoveCurrent removes the current value and selects its successor, or clears the current position when empty.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Len() int</code></p>
+<div class="api-signature-description">
+<p>Len returns the number of values in the ring.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func IsEmpty() bool</code></p>
+<div class="api-signature-description">
+<p>IsEmpty reports whether the ring contains no values.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Clear()</code></p>
+<div class="api-signature-description">
+<p>Clear removes every value and resets the current position.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Values() []T</code></p>
+<div class="api-signature-description">
+<p>Values returns a snapshot from the first value to the last, independent of the current position.</p>
+</div>
+</div>
+<p><strong>Static methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>static func Ring.New[U any](values ...U) Ring[U]</code></p>
+<div class="api-signature-description">
+<p>New creates a ring containing values from first to last; the first value becomes current.</p>
+</div>
+</div>
+</div>
+</div>
+
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class Set</code></p>
+<div class="api-declaration-description">
+<p>Set is a map-backed set whose zero value is ready to use.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Add(values ...T) bool</code></p>
+<div class="api-signature-description">
+<p>Add inserts values and reports whether at least one new value was added.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Remove(value T) bool</code></p>
+<div class="api-signature-description">
+<p>Remove deletes value and reports whether it was present.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Contains(value T) bool</code></p>
+<div class="api-signature-description">
+<p>Contains reports whether value is in the set.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Len() int</code></p>
+<div class="api-signature-description">
+<p>Len returns the number of values in the set.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func IsEmpty() bool</code></p>
+<div class="api-signature-description">
+<p>IsEmpty reports whether the set contains no values.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Clear()</code></p>
+<div class="api-signature-description">
+<p>Clear removes every value from the set.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Values() []T</code></p>
+<div class="api-signature-description">
+<p>Values returns the set values in unspecified order.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Union(other Set[T]) Set[T]</code></p>
+<div class="api-signature-description">
+<p>Union returns a new set containing values from either set.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Intersect(other Set[T]) Set[T]</code></p>
+<div class="api-signature-description">
+<p>Intersect returns a new set containing values present in both sets.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Minus(other Set[T]) Set[T]</code></p>
+<div class="api-signature-description">
+<p>Minus returns a new set containing values in this set but not in other.</p>
+</div>
+</div>
+<p><strong>Static methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>static func Set.New[U comparable](values ...U) Set[U]</code></p>
+<div class="api-signature-description">
+<p>New creates a set populated with values.</p>
+</div>
+</div>
+</div>
+</div>
+
+<div class="api-declaration-card api-class-card">
+<div class="api-declaration-header">
+<p class="api-signature"><code>class Stack</code></p>
+<div class="api-declaration-description">
+<p>Stack is a last-in, first-out container. Its zero value is ready to use.</p>
+</div>
+</div>
+<div class="api-declaration-members">
+<p><strong>Methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Push(value T)</code></p>
+<div class="api-signature-description">
+<p>Push adds value to the top of the stack.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Pop() (T, bool)</code></p>
+<div class="api-signature-description">
+<p>Pop removes and returns the top value, or the zero value and false when empty.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Peek() (T, bool)</code></p>
+<div class="api-signature-description">
+<p>Peek returns the top value without removing it, or the zero value and false when empty.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Len() int</code></p>
+<div class="api-signature-description">
+<p>Len returns the number of values in the stack.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func IsEmpty() bool</code></p>
+<div class="api-signature-description">
+<p>IsEmpty reports whether the stack contains no values.</p>
+</div>
+</div>
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Clear()</code></p>
+<div class="api-signature-description">
+<p>Clear removes every value from the stack.</p>
+</div>
+</div>
+<p><strong>Static methods</strong></p>
+<div class="api-signature-entry">
+<p class="api-signature"><code>static func Stack.New[U any](values ...U) Stack[U]</code></p>
+<div class="api-signature-description">
+<p>New creates a stack with values in the order they will be popped.</p>
+</div>
+</div>
+</div>
+</div>
 
 ### Functions
 
-#### `NewPriorityQueue`
-
-
-```gpp
-func NewPriorityQueue[T](less func(T, T) bool, values ...T) *PriorityQueue[T]
-```
-Defined in [container.gpp:846](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/container/container.gpp#L846).
+<div class="api-signature-entry">
+<p class="api-signature"><code>func NewPriorityQueue[T](less func(T, T) bool, values ...T) *PriorityQueue[T]</code></p>
+<div class="api-signature-description">
+<p>NewPriorityQueue creates a queue ordered by less and inserts any initial values.
+less must be non-nil and define a consistent strict ordering.</p>
+</div>
+</div>
 
 <!-- generated-library-api:end -->

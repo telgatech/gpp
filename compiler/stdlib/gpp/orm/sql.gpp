@@ -301,6 +301,7 @@ func gppORMIsSelectQuery(query string) bool {
 	return false
 }
 
+// Get runs a full SQL query and scans its first row into an ORM model.
 func Get[T any](exec SQLExecutor, query string, args ...any) (*T, error) {
 	target := new(T)
 	if err := gppORMGetSQL(exec, target, query, args...); err != nil {
@@ -309,6 +310,7 @@ func Get[T any](exec SQLExecutor, query string, args ...any) (*T, error) {
 	return target, nil
 }
 
+// Select runs a full SQL query and scans its rows into ORM models.
 func Select[T any](exec SQLExecutor, query string, args ...any) ([]*T, error) {
 	var targets []*T
 	if err := gppORMSelectSQL(exec, &targets, query, args...); err != nil {
@@ -483,6 +485,7 @@ func gppORMOrderColumn(descriptor *GppClass, sortBy string) (string, error) {
 	return matched, nil
 }
 
+// FindModel loads one model by its inferred or annotated primary key.
 func FindModel[T any](exec SQLExecutor, id any) (*T, error) {
 	target := new(T)
 	descriptor := gppORMRuntimeClass(target)
@@ -529,6 +532,7 @@ func gppORMSelectModels[T any](exec SQLExecutor, query string, args ...any) ([]*
 	return result, nil
 }
 
+// AllModel loads every model in ascending primary-key order or selected field order.
 func AllModel[T any](exec SQLExecutor, sortBy string) ([]*T, error) {
 	descriptor := gppORMRuntimeClass(new(T))
 	orderColumn, err := gppORMOrderColumn(descriptor, sortBy)
@@ -542,6 +546,7 @@ func AllModel[T any](exec SQLExecutor, sortBy string) ([]*T, error) {
 	return gppORMSelectModels[T](exec, query)
 }
 
+// PageModel loads models after the primary-key cursor, ordered by primary key.
 func PageModel[T any](exec SQLExecutor, limit int, afterID any) ([]*T, error) {
 	if limit <= 0 {
 		return nil, fmt.Errorf("orm: page limit must be positive")
@@ -585,14 +590,17 @@ func gppORMFirstOrLast[T any](exec SQLExecutor, sortBy string, direction string)
 	return target, nil
 }
 
+// FirstModel loads the first model in ascending primary-key order or selected field order.
 func FirstModel[T any](exec SQLExecutor, sortBy string) (*T, error) {
 	return gppORMFirstOrLast[T](exec, sortBy, "ASC")
 }
 
+// LastModel loads the last model in descending primary-key order or selected field order.
 func LastModel[T any](exec SQLExecutor, sortBy string) (*T, error) {
 	return gppORMFirstOrLast[T](exec, sortBy, "DESC")
 }
 
+// TruncateModel deletes every row from the model table without per-instance hooks.
 func TruncateModel[T any](exec SQLExecutor) error {
 	descriptor := gppORMRuntimeClass(new(T))
 	table, err := gppORMTable(descriptor)

@@ -43,95 +43,84 @@ Generated from the bundled source for `gpp/encoding`. This section lists exporte
 
 ### Functions
 
-#### `DecodeGOB`
+<div class="api-signature-entry">
+<p class="api-signature"><code>func DecodeGOB(data []byte, target any) error</code></p>
+<div class="api-signature-description">
+<p>DecodeGOB decodes data into the value pointed to by target and returns decoder errors.</p>
+</div>
+</div>
 
+<div class="api-signature-entry">
+<p class="api-signature"><code>func FromGOB[T any](data []byte) (T, error)</code></p>
+<div class="api-signature-description">
+<p>FromGOB decodes data into a value of type T and returns decoder errors.</p>
+</div>
+</div>
 
-```gpp
-func DecodeGOB(data []byte, target any) error
-```
-Defined in [gob.gpp:17](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/encoding/gob.gpp#L17).
+<div class="api-signature-entry">
+<p class="api-signature"><code>func FromJSON[T any](data []byte) (T, error)</code></p>
+<div class="api-signature-description">
+<p>FromJSON decodes JSON data into a value of type T and returns unmarshal errors.</p>
+</div>
+</div>
 
-#### `FromGOB`
+<div class="api-signature-entry">
+<p class="api-signature"><code>func FromYAML[T any](data []byte) (T, error)</code></p>
+<div class="api-signature-description">
+<p>FromYAML decodes YAML data into a value of type T and returns unmarshal errors.</p>
+</div>
+</div>
 
+<div class="api-signature-entry">
+<p class="api-signature"><code>func ToGOB(value any) ([]byte, error)</code></p>
+<div class="api-signature-description">
+<p>ToGOB encodes value into an in-memory GOB byte slice and returns encoder errors.</p>
+</div>
+</div>
 
-```gpp
-func FromGOB[T any](data []byte) (T, error)
-```
-Defined in [gob.gpp:21](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/encoding/gob.gpp#L21).
+<div class="api-signature-entry">
+<p class="api-signature"><code>func ToJSON(value any) ([]byte, error)</code></p>
+<div class="api-signature-description">
+<p>ToJSON encodes value as JSON bytes and returns marshal errors.</p>
+</div>
+</div>
 
-#### `FromJSON`
-
-
-```gpp
-func FromJSON[T any](data []byte) (T, error)
-```
-Defined in [json.gpp:9](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/encoding/json.gpp#L9).
-
-#### `FromYAML`
-
-
-```gpp
-func FromYAML[T any](data []byte) (T, error)
-```
-Defined in [yaml.gpp:9](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/encoding/yaml.gpp#L9).
-
-#### `ToGOB`
-
-
-```gpp
-func ToGOB(value any) ([]byte, error)
-```
-Defined in [gob.gpp:8](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/encoding/gob.gpp#L8).
-
-#### `ToJSON`
-
-
-```gpp
-func ToJSON(value any) ([]byte, error)
-```
-Defined in [json.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/encoding/json.gpp#L5).
-
-#### `ToYAML`
-
-
-```gpp
-func ToYAML(value any) ([]byte, error)
-```
-Defined in [yaml.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/encoding/yaml.gpp#L5).
+<div class="api-signature-entry">
+<p class="api-signature"><code>func ToYAML(value any) ([]byte, error)</code></p>
+<div class="api-signature-description">
+<p>ToYAML encodes value as YAML bytes and returns marshal errors.</p>
+</div>
+</div>
 
 ### Annotations
 
-#### `Ignore`
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Ignore() on field</code></p>
+<div class="api-signature-description">
+<p>Ignore excludes a field from serialization.</p>
+</div>
+</div>
 
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Name(name string) on field</code></p>
+<div class="api-signature-description">
+<p>Name overrides the serialized key for a field.</p>
+</div>
+</div>
 
-```gpp
-annotation Ignore() on field
-```
-Defined in [annotations.gpp:3](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/encoding/annotations.gpp#L3).
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation OmitEmpty() on field</code></p>
+<div class="api-signature-description">
+<p>OmitEmpty excludes a field when its value is empty.</p>
+</div>
+</div>
 
-#### `Name`
-
-
-```gpp
-annotation Name(name string) on field
-```
-Defined in [annotations.gpp:3](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/encoding/annotations.gpp#L3).
-
-#### `OmitEmpty`
-
-
-```gpp
-annotation OmitEmpty() on field
-```
-Defined in [annotations.gpp:3](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/encoding/annotations.gpp#L3).
-
-#### `Serializable`
-
-
-```gpp
-annotation Serializable() on class
-```
-Defined in [annotations.gpp:3](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/encoding/annotations.gpp#L3).
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Serializable() on class</code></p>
+<div class="api-signature-description">
+<p>Serializable generates JSON, YAML, and GOB instance encoders and typed class decoders.</p>
+</div>
+</div>
 
 <!-- generated-library-api:end -->
 ## Further reading

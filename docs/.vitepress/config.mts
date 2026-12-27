@@ -75,7 +75,7 @@ const librarySidebar = [
   {
     text: 'Built-in library',
     items: [
-      { text: 'Overview', link: '/library' },
+      { text: 'Overview', link: '/library/' },
       { text: 'Prelude (implicit)', link: '/library/prelude' },
       { text: 'gpp/csv', link: '/library/csv' },
       { text: 'gpp/cron', link: '/library/cron' },
@@ -222,7 +222,7 @@ export default defineConfig({
   base: '/',
   cleanUrls: true,
   lastUpdated: false,
-  ignoreDeadLinks: true,
+  ignoreDeadLinks: false,
   markdown: {
     languageAlias: { gpp: 'go' }
   },
@@ -241,22 +241,14 @@ export default defineConfig({
     const relativePath = pageData.relativePath
       .replace(/(^|\/)index\.md$/, '$1')
       .replace(/\.md$/, '')
-    const redirectPath = relativePath.startsWith('learn/')
-      ? relativePath.replace(/^learn\//, 'guide/')
-      : undefined
-    const pageUrl = new URL(redirectPath ?? relativePath, 'https://gpp.telga.in/').href
-    const pageTitle = redirectPath
-      ? 'Guide | GPP'
-      : relativePath ? (pageData.title ? `${pageData.title} | GPP` : title) : title
+    const pageUrl = new URL(relativePath, 'https://gpp.telga.in/').href
+    const pageTitle = relativePath ? (pageData.title ? `${pageData.title} | GPP` : title) : title
     const description = relativePath
       ? pageData.description || siteDescription
       : homeDescription
     const imageUrl = banner
 
     return [
-      ...(redirectPath
-        ? [['meta', { 'http-equiv': 'refresh', content: `0;url=${pageUrl}` }], ['link', { rel: 'canonical', href: pageUrl }]]
-        : []),
       ['meta', { property: 'og:type', content: 'website' }],
       ['meta', { property: 'og:site_name', content: 'GPP' }],
       ['meta', { property: 'og:title', content: pageTitle }],

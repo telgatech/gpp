@@ -120,7 +120,7 @@ Use the `tpl.Path` annotation when a GPP-declared template should be selected
 by the incoming URL path. The annotation records a route-shaped pattern on the
 template; it does not register an HTTP handler by itself. For traditional Go
 `html/template` sets passed through `http.Server.Template`, define named Go
-templates with route-shaped names instead; see the [HTTP guide](/library/http#templates-and-error-pages). For example, this GPP template is associated with any `/posts/{id}` request:
+templates with route-shaped names instead; see the [HTTP guide](/library/http/#templates-and-error-pages). For example, this GPP template is associated with any `/posts/{id}` request:
 
 ```go
 template PostPage(post Post) @{tpl.Path("/posts/{id}")} {
@@ -171,154 +171,134 @@ Generated from the bundled source for `gpp/tpl`. This section lists exported dec
 
 ### Functions
 
-#### `Execute`
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Execute(writer io.Writer, key string, args ...any) error</code></p>
+<div class="api-signature-description">
+<p>Execute renders a registered or inline template into writer in the default scope.</p>
+</div>
+</div>
 
+<div class="api-signature-entry">
+<p class="api-signature"><code>func ExecuteIn(scope string, writer io.Writer, key string, args ...any) error</code></p>
+<div class="api-signature-description">
+<p>ExecuteIn renders a path-matched, named, or inline template into writer in scope.</p>
+</div>
+</div>
 
-```gpp
-func Execute(writer io.Writer, key string, args ...any) error
-```
-Defined in [tpl.gpp:175](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L175).
+<div class="api-signature-entry">
+<p class="api-signature"><code>func HasIn(scope string, name string) bool</code></p>
+<div class="api-signature-description">
+<p>HasIn reports whether name is registered in scope.</p>
+</div>
+</div>
 
-#### `ExecuteIn`
+<div class="api-signature-entry">
+<p class="api-signature"><code>func LoadDir(source any) error</code></p>
+<div class="api-signature-description">
+<p>LoadDir loads template declarations from a directory or filesystem into the default scope.</p>
+</div>
+</div>
 
+<div class="api-signature-entry">
+<p class="api-signature"><code>func LoadDirIn(scope string, source any) error</code></p>
+<div class="api-signature-description">
+<p>LoadDirIn loads template declarations from a directory or filesystem into scope.</p>
+</div>
+</div>
 
-```gpp
-func ExecuteIn(scope string, writer io.Writer, key string, args ...any) error
-```
-Defined in [tpl.gpp:186](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L186).
+<div class="api-signature-entry">
+<p class="api-signature"><code>func LoadFile(source any, names ...string) error</code></p>
+<div class="api-signature-description">
+<p>LoadFile parses and registers template declarations from a file or filesystem source.</p>
+</div>
+</div>
 
-#### `HasIn`
+<div class="api-signature-entry">
+<p class="api-signature"><code>func LoadFileIn(scope string, source any, names ...string) error</code></p>
+<div class="api-signature-description">
+<p>LoadFileIn parses and registers template declarations from a file in scope.</p>
+</div>
+</div>
 
+<div class="api-signature-entry">
+<p class="api-signature"><code>func ManagedSourcePaths() []string</code></p>
+<div class="api-signature-description">
+<p>ManagedSourcePaths returns the sorted unique source paths of managed file templates.</p>
+</div>
+</div>
 
-```gpp
-func HasIn(scope string, name string) bool
-```
-Defined in [tpl.gpp:179](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L179).
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Param(name string) string</code></p>
+<div class="api-signature-description">
+<p>Param returns the path parameter matched by the current template route.</p>
+</div>
+</div>
 
-#### `LoadDir`
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Register(name string, pattern string, render templateRenderer) error</code></p>
+<div class="api-signature-description">
+<p>Register registers a renderer by name and optional request path pattern in the default scope.</p>
+</div>
+</div>
 
+<div class="api-signature-entry">
+<p class="api-signature"><code>func RegisterIn(scope string, name string, pattern string, render templateRenderer) error</code></p>
+<div class="api-signature-description">
+<p>RegisterIn registers a renderer by name and optional request path pattern in scope.</p>
+</div>
+</div>
 
-```gpp
-func LoadDir(source any) error
-```
-Defined in [tpl.gpp:414](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L414).
+<div class="api-signature-entry">
+<p class="api-signature"><code>func RegisterManaged(<br>&nbsp;&nbsp;    name string, pattern string, source string, render templateRenderer<br>&nbsp;&nbsp;) error</code></p>
+<div class="api-signature-description">
+<p>RegisterManaged registers a renderer and records its source file for reloads.</p>
+</div>
+</div>
 
-#### `LoadDirIn`
+<div class="api-signature-entry">
+<p class="api-signature"><code>func RegisterManagedIn(<br>&nbsp;&nbsp;    scope string, name string, pattern string, source string,<br>&nbsp;&nbsp;    render templateRenderer<br>&nbsp;&nbsp;) error</code></p>
+<div class="api-signature-description">
+<p>RegisterManagedIn registers a scoped renderer and records its source file for reloads.</p>
+</div>
+</div>
 
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Reload() error</code></p>
+<div class="api-signature-description">
+<p>Reload rereads registered sources in every template scope.</p>
+</div>
+</div>
 
-```gpp
-func LoadDirIn(scope string, source any) error
-```
-Defined in [tpl.gpp:418](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L418).
+<div class="api-signature-entry">
+<p class="api-signature"><code>func ReloadIn(scope string) error</code></p>
+<div class="api-signature-description">
+<p>ReloadIn rereads registered sources in scope.</p>
+</div>
+</div>
 
-#### `LoadFile`
-
-
-```gpp
-func LoadFile(source any, names ...string) error
-```
-Defined in [tpl.gpp:388](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L388).
-
-#### `LoadFileIn`
-
-
-```gpp
-func LoadFileIn(scope string, source any, names ...string) error
-```
-Defined in [tpl.gpp:392](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L392).
-
-#### `ManagedSourcePaths`
-
-
-```gpp
-func ManagedSourcePaths() []string
-```
-Defined in [tpl.gpp:233](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L233).
-
-#### `Param`
-
-
-```gpp
-func Param(name string) string
-```
-Defined in [tpl.gpp:333](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L333).
-
-#### `Register`
-
-
-```gpp
-func Register(name string, pattern string, render templateRenderer) error
-```
-Defined in [tpl.gpp:151](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L151).
-
-#### `RegisterIn`
-
-
-```gpp
-func RegisterIn(scope string, name string, pattern string, render templateRenderer) error
-```
-Defined in [tpl.gpp:155](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L155).
-
-#### `RegisterManaged`
-
-
-```gpp
-func RegisterManaged(name string, pattern string, source string, render templateRenderer) error
-```
-Defined in [tpl.gpp:212](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L212).
-
-#### `RegisterManagedIn`
-
-
-```gpp
-func RegisterManagedIn(scope string, name string, pattern string, source string, render templateRenderer) error
-```
-Defined in [tpl.gpp:216](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L216).
-
-#### `Reload`
-
-
-```gpp
-func Reload() error
-```
-Defined in [tpl.gpp:250](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L250).
-
-#### `ReloadIn`
-
-
-```gpp
-func ReloadIn(scope string) error
-```
-Defined in [tpl.gpp:270](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L270).
-
-#### `Render`
-
-Render is retained as a source-compatible alias for older GPP programs.
-
-
-```gpp
-func Render(writer io.Writer, key string, args ...any) error
-```
-Defined in [tpl.gpp:207](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L207).
+<div class="api-signature-entry">
+<p class="api-signature"><code>func Render(writer io.Writer, key string, args ...any) error</code></p>
+<div class="api-signature-description">
+<p>Render is retained as a source-compatible alias for older GPP programs.</p>
+</div>
+</div>
 
 ### Annotations
 
-#### `Path`
-
-
-```gpp
-annotation Path(pattern string) on template
-```
-Defined in [tpl.gpp:19](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L19).
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Path(pattern string) on template</code></p>
+<div class="api-signature-description">
+<p>Path associates a source template with a request path pattern for Context.HTML.</p>
+</div>
+</div>
 
 ### Values
 
-#### `Funcs`
-
-
-```gpp
-var Funcs = functionRegistry{values: map[string]any{}}
-```
-Defined in [tpl.gpp:54](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/tpl/tpl.gpp#L54).
+<div class="api-signature-entry">
+<p class="api-signature"><code>var Funcs = functionRegistry{values: map[string]any{&#125;&#125;</code></p>
+<div class="api-signature-description">
+<p>Funcs contains custom functions available to templates in every scope.</p>
+</div>
+</div>
 
 <!-- generated-library-api:end -->

@@ -50,23 +50,20 @@ Generated from the bundled source for `gpp/std`. This section lists exported dec
 
 ### Annotations
 
-#### `Deprecated`
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Deprecated(message string)</code></p>
+<div class="api-signature-description">
+<p>Deprecated marks a declaration with migration guidance shown by the language
+server in completion, hover, and symbol views. It does not currently cause compiler warnings.</p>
+</div>
+</div>
 
-
-```gpp
-annotation Deprecated(message string)
-```
-Defined in [annotations.gpp:3](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/std/annotations.gpp#L3).
-
-#### `Hook`
-
-Hook marks a method intended for framework dispatch rather than direct use.
-The leading underscore controls protected access; Hook hides it from completion lists.
-
-
-```gpp
-annotation Hook() on method
-```
-Defined in [annotations.gpp:5](https://github.com/telgatech/gpp/blob/main/compiler/stdlib/gpp/std/annotations.gpp#L5).
+<div class="api-signature-entry">
+<p class="api-signature"><code>annotation Hook() on method</code></p>
+<div class="api-signature-description">
+<p>Hook marks a method intended for framework dispatch rather than direct use.
+The leading underscore controls protected access; Hook hides it from completion lists.</p>
+</div>
+</div>
 
 <!-- generated-library-api:end -->

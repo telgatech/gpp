@@ -1,8 +1,10 @@
 package gpp.encoding
 
-annotation (
-	Serializable on class
-	Name(name string) on field
-	Ignore on field
-	OmitEmpty on field
-)
+// Serializable generates JSON, YAML, and GOB instance encoders and typed class decoders.
+annotation Serializable on class
+// Name overrides the serialized key for a field.
+annotation Name(name string) on field
+// Ignore excludes a field from serialization.
+annotation Ignore on field
+// OmitEmpty excludes a field when its value is empty.
+annotation OmitEmpty on field

@@ -65,6 +65,6 @@ request := CreateUserRequest.FromJSON(body)
 if request.Name == "" { return errors.New("name is required") }
 ```
 
-The helpers return errors from the underlying JSON implementation, and GPP propagates uncaptured errors automatically. Use explicit handling when a malformed payload needs a custom response. For custom JSON behavior, use Go's standard `encoding/json` interfaces as you normally would.
+Use explicit error handling when a malformed payload needs a custom response. For custom JSON behavior, use Go's standard `encoding/json` interfaces as you normally would.
 
 See the [serialization specification](/reference/specifications/serialization) for supported types and behavior.

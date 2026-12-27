@@ -55,7 +55,11 @@ func gppAccountsNotify(accounts *Accounts, email string, action string, data map
     return hook.GppProtected_notify(email, action, data)
 }
 
-// CookieOptions controls the browser session cookie used by Accounts.
+// CookieOptions controls the browser session cookie used by Accounts. Defaults
+// are name gpp_session, path /, SameSite Lax, and a 30-day maximum age. Secure
+// is enabled automatically for HTTPS requests and SameSite None; set Secure to
+// true to require it on every request. Cookie sessions are opaque random values
+// stored only as hashes and do not require a separate signing secret.
 class CookieOptions {
     Name string
     Domain string
@@ -64,6 +68,7 @@ class CookieOptions {
     SameSite string
     MaxAge time.Duration
 
+    // init configures the cookie name, scope, security flags, SameSite policy, and lifetime.
     func init(
         name string = "gpp_session",
         domain string = "",
@@ -673,7 +678,27 @@ func gppAccountsPublicBaseURL(ctx *gpphttp.Context) string {
     return strings.TrimRight(gppAccountsRequestOrigin(ctx), "/")
 }
 
-// Accounts provides mountable sign-up, sign-in, verification, and recovery routes.
+// Accounts provides mountable signup, sign-in, verification, password recovery,
+// account management, sessions, role checks, and optional email OTP and TOTP.
+// It requires a database and should be mounted once on a gpp/http.Server. Its
+// built-in profile is at the mount root; the sign-in, signup, verification,
+// recovery, session, and factor pages can be replaced with server templates
+// through Server.Template or Server.TemplateFiles. Unmatched pages use their
+// built-in views. BaseURL on the server sets the canonical host and scheme for
+// absolute email links; when unset, the current request origin is used.
+// Subclasses can provide the _notify and account lifecycle hooks and add routes.
+// A GET route with both gpp/http.Title and gpp/http.Description appears on the
+// built-in profile; retain gpp/http.Auth when the route requires authentication.
+// _notify receives accounts.signin-otp (Code, ExpiresIn), accounts.verify
+// (VerificationURL), accounts.password-reset (ResetURL), and email-change
+// actions (CurrentEmail, ConfirmURL, NewEmail, or OldEmail as applicable).
+// Other actions include accounts.welcome, accounts.password-reset-complete,
+// accounts.password-changed, accounts.two-factor-reset, and accounts.deleted.
+// The default _notify returns an error, so implement it before enabling flows
+// that send messages. Cookie-backed forms validate CSRF tokens and reject
+// supplied Origin or Referer headers that do not match the request origin or
+// configured BaseURL; bearer requests do not use CSRF validation. Routes send
+// no-store responses.
 class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
     db *sql.DB
     accountsTable string
@@ -698,6 +723,21 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
     requireTwoFactor bool
     otpKey []byte
     mountPath string
+    // init configures persistence, signup, redirects, sessions, and optional
+    // token and second-factor flows. The database is required. Table defaults
+    // are accounts, account_sessions, account_tokens, account_roles,
+    // account_two_factor, account_otp_challenges, account_recovery_codes,
+    // account_jwt_refresh_tokens, account_email_changes, and account_rate_limits.
+    // signupTypes defaults to ["person"]. Empty redirects use the built-in
+    // profile after sign-in and the verification page after signup. A nil
+    // sessionCookie uses CookieOptions defaults. jwtKey enables JWT endpoints
+    // and must contain at least 32 bytes. emailOTP and totp enable enrollment;
+    // requireTwoFactor requires each account to enroll an enabled factor.
+    // These factor options require an otpKey of at least 32 bytes. otpKey is
+    // converted directly to bytes and protects authenticator secrets, OTP
+    // verifiers, and recovery-code verifiers. allowEmailChange enables the
+    // email-change routes. Password recovery limits are stored in
+    // rateLimitsTable; other request throttles are process-local.
     func init(db *sql.DB,
         accountsTable string = "accounts",
         sessionsTable string = "account_sessions",
@@ -871,6 +911,7 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
     func _afterSignup(ctx *gpphttp.Context, account *gpphttp.Account, request *SignupRequest) (string, error) @{std.Hook} { return "", nil }
     func _afterSignin(ctx *gpphttp.Context, account *gpphttp.Account) (string, error) @{std.Hook} { return "", nil }
     func _afterSignout(ctx *gpphttp.Context, account *gpphttp.Account) error @{std.Hook} { return nil }
+    // _notify delivers or enqueues an account email action; implement it in a subclass.
     func _notify(email string, action string, data map[string]any) error {
         return fmt.Errorf("http: Accounts _notify hook is not implemented")
     }
@@ -1268,11 +1309,13 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         this._setCookie(ctx, "gpp_otp_challenge", "", "/", time.Time{}, -1)
     }
 
+    // SignInPage renders the sign-in page.
     func SignInPage(ctx *gpphttp.Context) error @{gpphttp.GET("/signin")} {
         if err := this._prepareRequest(ctx); err != nil { return err }
         return gppAccountsPage(ctx, gppAccountsPageData{Title: "Sign in", Kind: "signin", Action: gppAccountsJoinHTTPPath(this.mountPath, "/signin"), ActionBase: this.mountPath, CSRF: ctx.CSRFToken, ReturnTo: ctx.Query("returnTo")})
     }
 
+    // SignIn checks credentials and starts the configured sign-in flow.
     func SignIn(ctx *gpphttp.Context) error @{gpphttp.POST("/signin")} {
         if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "signin", 10, time.Minute) { return ctx.Text(429, "too many attempts") }
         if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, err.Error()) }
@@ -1319,6 +1362,7 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return this._finishSignin(ctx, &account, returnTo)
     }
 
+    // SignInOTPPage renders the second-factor challenge page.
     func SignInOTPPage(ctx *gpphttp.Context) error @{gpphttp.GET("/signin/otp")} {
         if err := this._prepareRequest(ctx); err != nil { return err }
         _, purpose, emailCodeHash, _, err := this._loadOTPChallenge(ctx)
@@ -1328,6 +1372,7 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return gppAccountsPage(ctx, gppAccountsPageData{Title: "Verify sign-in", Kind: "otp", Action: gppAccountsJoinHTTPPath(this.mountPath, "/signin/otp"), ActionBase: this.mountPath, CSRF: ctx.CSRFToken, EmailOTP: emailCodeHash != "", Message: message, MessageKind: "info"})
     }
 
+    // VerifySignInOTP validates the sign-in one-time code and completes authentication.
     func VerifySignInOTP(ctx *gpphttp.Context) error @{gpphttp.POST("/signin/otp")} {
         if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "signin-otp", 10, time.Minute) { return ctx.Text(429, "too many attempts") }
         if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
@@ -1359,6 +1404,7 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return this._finishSignin(ctx, &account, returnTo)
     }
 
+    // ResendSignInOTP resends the sign-in one-time code.
     func ResendSignInOTP(ctx *gpphttp.Context) error @{gpphttp.POST("/signin/otp/resend")} {
         if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "signin-otp-resend", 5, time.Minute) { return ctx.Text(429, "too many attempts") }
         if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
@@ -1376,7 +1422,11 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return nil
     }
 
-    // JWTSignIn returns an access token, or a short-lived OTP challenge when the account has 2FA enabled.
+    // JWTSignIn accepts JSON credentials at POST /jwt. It returns access and
+    // refresh tokens unless the account has an enabled second factor, in which
+    // case it returns status 202 with a short-lived challenge and available
+    // verification methods. Accounts without an enrolled factor receive a
+    // setup-only bearer session when requireTwoFactor is enabled.
     func JWTSignIn(ctx *gpphttp.Context) error @{gpphttp.POST("/jwt")} {
         if this.jwt == nil { return ctx.Text(404, "JWT is disabled") }
         if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "jwt-signin", 10, time.Minute) { return ctx.Text(429, "too many attempts") }
@@ -1417,7 +1467,8 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return ctx.JSON(struct(AccessToken: accessToken, TokenType: "Bearer", ExpiresIn: expiresIn, RefreshToken: refreshToken))
     }
 
-    // JWTVerify completes a second-factor challenge returned by POST /jwt.
+    // JWTVerify completes a challenge from POST /jwt with its challenge token
+    // and one-time code, then returns the bearer and refresh tokens.
     func JWTVerify(ctx *gpphttp.Context) error @{gpphttp.POST("/jwt/verify")} {
         if this.jwt == nil { return ctx.Text(404, "JWT is disabled") }
         if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "jwt-verify", 10, time.Minute) { return ctx.Text(429, "too many attempts") }
@@ -1460,7 +1511,8 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return ctx.JSON(struct(AccessToken: accessToken, TokenType: "Bearer", ExpiresIn: expiresIn, RefreshToken: refreshToken))
     }
 
-    // JWTRefresh rotates a single-use refresh token and revokes its family if a used token is replayed.
+    // JWTRefresh rotates a single-use refresh token. Replaying a used token
+    // revokes the whole refresh-token family.
     func JWTRefresh(ctx *gpphttp.Context) error @{gpphttp.POST("/jwt/refresh")} {
         if this.jwt == nil { return ctx.Text(404, "JWT is disabled") }
         if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "jwt-refresh", 30, time.Minute) { return ctx.Text(429, "too many attempts") }
@@ -1526,7 +1578,8 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return ctx.JSON(struct(AccessToken: accessToken, TokenType: "Bearer", ExpiresIn: int64(accessExpiry.Sub(nowTime).Seconds()), RefreshToken: refreshToken))
     }
 
-    // JWTRevoke revokes the refresh-token family. Access JWTs stop working on the next request.
+    // JWTRevoke revokes the refresh-token family. Access JWTs from that family
+    // fail authentication on the next request.
     func JWTRevoke(ctx *gpphttp.Context) error @{gpphttp.POST("/jwt/revoke")} {
         if this.jwt == nil { return ctx.Text(404, "JWT is disabled") }
         if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "jwt-revoke", 30, time.Minute) { return ctx.Text(429, "too many attempts") }
@@ -1540,10 +1593,12 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return this._noContent(ctx)
     }
 
+    // TwoFactorPage renders the account two-factor settings page.
     func TwoFactorPage(ctx *gpphttp.Context) error @{gpphttp.GET("/2fa"), gpphttp.Auth} {
         return this._renderTwoFactorPage(ctx)
     }
 
+    // RecoveryCodesPage renders the recovery-code regeneration page.
     func RecoveryCodesPage(ctx *gpphttp.Context) error @{gpphttp.GET("/2fa/recovery-codes/regenerate"), gpphttp.Auth} {
         emailEnabled, activeSecret, _, _, err := this._factorState(ctx.Account.ID)
         if err != nil { return err }
@@ -1551,6 +1606,8 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return this._renderTwoFactorPage(ctx, "", "", nil, "two-factor-recovery-confirm")
     }
 
+    // RegenerateRecoveryCodes replaces every recovery code. The new codes are
+    // shown once; all unused codes from the prior set become invalid.
     func RegenerateRecoveryCodes(ctx *gpphttp.Context) error @{gpphttp.POST("/2fa/recovery-codes/regenerate"), gpphttp.Auth} {
         if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "two-factor-recovery-codes", 5, time.Minute) { return ctx.Text(429, "too many attempts") }
         if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
@@ -1567,11 +1624,14 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
     }
 
 
+    // TOTPSettingsPage renders TOTP enrollment and status settings.
     func TOTPSettingsPage(ctx *gpphttp.Context) error @{gpphttp.GET("/2fa/totp"), gpphttp.Auth} {
         if !this.totp { return this._twoFactorFailure(ctx, 404, "TOTP is disabled") }
         return this._renderTwoFactorPage(ctx, "", "", nil, "two-factor-totp")
     }
 
+    // TwoFactorStatus returns the account's available and enrolled second
+    // factors and remaining recovery-code count as JSON.
     func TwoFactorStatus(ctx *gpphttp.Context) error @{gpphttp.GET("/2fa/status"), gpphttp.Auth} {
         if err := this._prepareRequest(ctx); err != nil { return err }
         emailEnabled, activeSecret, pendingSecret, _, err := this._factorState(ctx.Account.ID)
@@ -1589,6 +1649,7 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         ))
     }
 
+    // DisableTOTPPage renders the TOTP disable confirmation page.
     func DisableTOTPPage(ctx *gpphttp.Context) error @{gpphttp.GET("/2fa/totp/disable"), gpphttp.Auth} {
         if err := this._prepareRequest(ctx); err != nil { return err }
         _, activeSecret, _, _, err := this._factorState(ctx.Account.ID)
@@ -1597,6 +1658,8 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return this._renderTwoFactorPage(ctx, "", "", nil, "two-factor-disable-totp")
     }
 
+    // EnableEmailOTP enables email one-time codes after password confirmation.
+    // The account must confirm the emailed code before the factor is active.
     func EnableEmailOTP(ctx *gpphttp.Context) error @{gpphttp.POST("/2fa/email/enable"), gpphttp.Auth} {
         if !this.emailOTP { return this._twoFactorFailure(ctx, 404, "email OTP is disabled") }
         if err := this._validateCSRF(ctx); err != nil { return this._twoFactorFailure(ctx, 403, "invalid request") }
@@ -1616,6 +1679,8 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return ctx.JSON(struct(Enabled: true, RecoveryCodes: recoveryCodes))
     }
 
+    // DisableEmailOTPRequest sends a confirmation code to the account email to
+    // begin disabling email OTP.
     func DisableEmailOTPRequest(ctx *gpphttp.Context) error @{gpphttp.POST("/2fa/email/disable/request"), gpphttp.Auth} {
         if err := this._validateCSRF(ctx); err != nil { return this._twoFactorFailure(ctx, 403, "invalid request") }
         if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "two-factor-disable-email", 5, time.Minute) { return this._twoFactorFailure(ctx, 429, "too many attempts") }
@@ -1631,6 +1696,7 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return ctx.JSON(struct(Message: "A confirmation code was sent to your email."))
     }
 
+    // DisableEmailOTP disables email one-time codes after code verification.
     func DisableEmailOTP(ctx *gpphttp.Context) error @{gpphttp.POST("/2fa/email/disable"), gpphttp.Auth} {
         if err := this._validateCSRF(ctx); err != nil { return this._twoFactorFailurePage(ctx, 403, "invalid request", "two-factor-disable-email") }
         if err := ctx.Request.ParseForm(); err != nil { return this._twoFactorFailurePage(ctx, 400, "invalid request", "two-factor-disable-email") }
@@ -1653,6 +1719,8 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return ctx.JSON(struct(Enabled: false))
     }
 
+    // BeginTOTPEnrollment creates a pending TOTP secret and QR code for an
+    // authenticator app. The factor is not active until its code is confirmed.
     func BeginTOTPEnrollment(ctx *gpphttp.Context) error @{gpphttp.POST("/2fa/totp/start"), gpphttp.Auth} {
         if !this.totp { return this._twoFactorFailure(ctx, 404, "TOTP is disabled") }
         if err := this._validateCSRF(ctx); err != nil { return this._twoFactorFailure(ctx, 403, "invalid request") }
@@ -1678,6 +1746,8 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return ctx.JSON(struct(Secret: secret, URL: uri))
     }
 
+    // ConfirmTOTPEnrollment verifies a code from the pending secret and enables
+    // the authenticator factor.
     func ConfirmTOTPEnrollment(ctx *gpphttp.Context) error @{gpphttp.POST("/2fa/totp/confirm"), gpphttp.Auth} {
         if !this.totp { return this._twoFactorFailure(ctx, 404, "TOTP is disabled") }
         if err := this._validateCSRF(ctx); err != nil { return this._twoFactorFailure(ctx, 403, "invalid request") }
@@ -1699,6 +1769,7 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return ctx.JSON(struct(Enabled: true, RecoveryCodes: recoveryCodes))
     }
 
+    // DisableTOTP disables TOTP after confirming the account password and code.
     func DisableTOTP(ctx *gpphttp.Context) error @{gpphttp.POST("/2fa/totp/disable"), gpphttp.Auth} {
         if err := this._validateCSRF(ctx); err != nil { return this._twoFactorFailurePage(ctx, 403, "invalid request", "two-factor-disable-totp") }
         if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "two-factor-disable-totp", 5, time.Minute) { return this._twoFactorFailurePage(ctx, 429, "too many attempts", "two-factor-disable-totp") }
@@ -1720,6 +1791,7 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return ctx.JSON(struct(Enabled: false))
     }
 
+    // SignUpPage renders the account sign-up page.
     func SignUpPage(ctx *gpphttp.Context) error @{gpphttp.GET("/signup")} {
         if err := this._prepareRequest(ctx); err != nil { return err }
         typeName := ctx.Query("type")
@@ -1727,6 +1799,7 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return gppAccountsPage(ctx, gppAccountsPageData{Title: "Create account", Kind: "signup", Action: gppAccountsJoinHTTPPath(this.mountPath, "/signup"), ActionBase: this.mountPath, CSRF: ctx.CSRFToken, Type: typeName, Types: this.signupTypes, ReturnTo: ctx.Query("returnTo")})
     }
 
+    // SignUp validates a sign-up request, creates the account, and starts verification.
     func SignUp(ctx *gpphttp.Context) error @{gpphttp.POST("/signup")} {
         if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "signup", 10, time.Hour) { return ctx.Text(429, "too many attempts") }
         if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, err.Error()) }
@@ -1781,6 +1854,7 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return nil
     }
 
+    // VerifyPage renders the email verification page.
     func VerifyPage(ctx *gpphttp.Context) error @{gpphttp.GET("/verify")} {
         if err := this._prepareRequest(ctx); err != nil { return err }
         token := ctx.Query("token")
@@ -1824,6 +1898,7 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return true, nil
     }
 
+    // Verify verifies an account email address from its token.
     func Verify(ctx *gpphttp.Context) error @{gpphttp.POST("/verify")} {
         if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "verify", 5, time.Hour) { return ctx.Text(429, "too many attempts") }
         if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
@@ -1865,6 +1940,7 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return gppAccountsPage(ctx, gppAccountsPageData{Title: "Account verified", Kind: "verify", Message: "Your account is verified. You can now sign in.", MessageKind: "success", ActionBase: this.mountPath, Token: token})
     }
 
+    // SignOut ends the current account session.
     func SignOut(ctx *gpphttp.Context) error @{gpphttp.POST("/signout")} {
         if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
         account, err := this._authenticate(ctx)
@@ -1889,6 +1965,7 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return nil
     }
 
+    // DeleteAccountPage renders the account deletion confirmation page.
     func DeleteAccountPage(ctx *gpphttp.Context) error @{gpphttp.GET("/delete")} {
         if err := this._prepareRequest(ctx); err != nil { return err }
         account, err := this._authenticate(ctx)
@@ -1897,11 +1974,13 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return gppAccountsPage(ctx, gppAccountsPageData{Title: "Delete account", Kind: "delete", Action: gppAccountsJoinHTTPPath(this.mountPath, "/delete"), ActionBase: this.mountPath, CSRF: ctx.CSRFToken, Message: "This permanently removes your account and signs you out.", MessageKind: "warning"})
     }
 
+    // ProfileRedirect redirects the account root route to the profile page.
     func ProfileRedirect(ctx *gpphttp.Context) error @{gpphttp.GET("/")} {
         ctx.Redirect(strings.TrimRight(this.mountPath, "/") + "/", stdhttp.StatusPermanentRedirect)
         return nil
     }
 
+    // Profile renders the authenticated account profile.
     func Profile(ctx *gpphttp.Context) error @{gpphttp.GET("/{$}")} {
         if err := this._prepareRequest(ctx); err != nil { return err }
         account, err := this._authenticate(ctx)
@@ -1939,6 +2018,7 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return gppAccountsPage(ctx, gppAccountsPageData{Title: "My account", Kind: "profile", ActionBase: this.mountPath, CSRF: ctx.CSRFToken, CurrentEmail: account.Email, SignupType: account.SignupType, ExpiresAt: expiresAt, AllowEmailChange: this.allowEmailChange, AccountLinks: accountLinks})
     }
 
+    // ChangePasswordPage renders the password change form.
     func ChangePasswordPage(ctx *gpphttp.Context) error @{gpphttp.GET("/password")} {
         if err := this._prepareRequest(ctx); err != nil { return err }
         account, err := this._authenticate(ctx)
@@ -1947,6 +2027,7 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return gppAccountsPage(ctx, gppAccountsPageData{Title: "Change password", Kind: "password", Action: gppAccountsJoinHTTPPath(this.mountPath, "/password"), ActionBase: this.mountPath, CSRF: ctx.CSRFToken})
     }
 
+    // ChangeEmailPage renders the email change form when email changes are enabled.
     func ChangeEmailPage(ctx *gpphttp.Context) error @{gpphttp.GET("/email/change")} {
         if !this.allowEmailChange { return ctx.Text(stdhttp.StatusNotFound, "not found") }
         if err := this._prepareRequest(ctx); err != nil { return err }
@@ -1956,6 +2037,9 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return gppAccountsPage(ctx, gppAccountsPageData{Title: "Change email", Kind: "email-change", Action: gppAccountsJoinHTTPPath(this.mountPath, "/email/change"), ActionBase: this.mountPath, CSRF: ctx.CSRFToken, CurrentEmail: account.Email})
     }
 
+    // RequestEmailChange starts an email change after current-password
+    // confirmation. The address changes only after the new address confirms
+    // its one-time link; completion notifies both addresses and revokes sessions.
     func RequestEmailChange(ctx *gpphttp.Context) error @{gpphttp.POST("/email/change")} {
         if !this.allowEmailChange { return ctx.Text(stdhttp.StatusNotFound, "not found") }
         if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "email-change", 5, time.Hour) { return ctx.Text(429, "too many attempts") }
@@ -1980,12 +2064,14 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return gppAccountsPage(ctx, gppAccountsPageData{Title: "Check your email", Kind: "email-change", Action: gppAccountsJoinHTTPPath(this.mountPath, "/email/change"), ActionBase: this.mountPath, Message: "We sent a confirmation link to " + newEmail + ". Check your inbox to confirm the new address.", MessageKind: "success", CSRF: ctx.Request.Form.Get("csrf"), CurrentEmail: account.Email})
     }
 
+    // ConfirmEmailChangePage renders the email change confirmation page.
     func ConfirmEmailChangePage(ctx *gpphttp.Context) error @{gpphttp.GET("/email/confirm")} {
         if !this.allowEmailChange { return ctx.Text(stdhttp.StatusNotFound, "not found") }
         if err := this._prepareRequest(ctx); err != nil { return err }
         return gppAccountsPage(ctx, gppAccountsPageData{Title: "Confirm email address", Kind: "email-confirm", Action: gppAccountsJoinHTTPPath(this.mountPath, "/email/confirm"), ActionBase: this.mountPath, CSRF: ctx.CSRFToken, Token: ctx.Query("token")})
     }
 
+    // ConfirmEmailChange confirms a requested email address change.
     func ConfirmEmailChange(ctx *gpphttp.Context) error @{gpphttp.POST("/email/confirm")} {
         if !this.allowEmailChange { return ctx.Text(stdhttp.StatusNotFound, "not found") }
         if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "email-change-confirm", 5, time.Hour) { return ctx.Text(429, "too many attempts") }
@@ -2015,6 +2101,10 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return ctx.Text(200, "Email address confirmed. Sign in again with your new email.")
     }
 
+    // ChangePassword changes the authenticated account password after current
+    // password and new-password confirmation. It preserves the current session,
+    // revokes other sessions, invalidates pending reset links, and sends a
+    // password-changed notification.
     func ChangePassword(ctx *gpphttp.Context) error @{gpphttp.POST("/password")} {
         if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "password-change", 5, time.Hour) { return ctx.Text(429, "too many attempts") }
         if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
@@ -2069,8 +2159,8 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return nil
     }
 
-    // Sessions lists the caller's active browser and JWT sessions. IDs are
-    // opaque revocation handles, never credentials.
+    // Sessions lists active cookie and JWT sessions for the authenticated
+    // account. IDs are opaque revocation handles, never credentials.
     func Sessions(ctx *gpphttp.Context) error @{gpphttp.GET("/sessions"), gpphttp.Auth} {
         account, err := this._authenticate(ctx)
         if err != nil { return err }
@@ -2176,7 +2266,8 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return ctx.Text(400, "invalid session id")
     }
 
-    // RevokeAllSessions signs the account out of every browser and JWT session.
+    // RevokeAllSessions signs the account out of every browser and JWT session,
+    // including the current session.
     func RevokeAllSessions(ctx *gpphttp.Context) error @{gpphttp.POST("/sessions/revoke-all"), gpphttp.Auth} {
         if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
         account, err := this._authenticate(ctx)
@@ -2197,8 +2288,10 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return this._noContent(ctx)
     }
 
-    // RecoverTwoFactor is intended for an application-owned, strongly
-    // verified recovery route. It requires an explicit identity check.
+    // RecoverTwoFactor is for an application-owned recovery route after a
+    // separate identity check. authorize must approve the verified account.
+    // Recovery removes its configured factors and recovery codes, invalidates
+    // outstanding challenges and sessions, and sends a security notification.
     func RecoverTwoFactor(ctx *gpphttp.Context, accountID string, authorize func(ctx *gpphttp.Context, account *gpphttp.Account) error) error {
         if authorize == nil { return fmt.Errorf("http: two-factor recovery requires application authorization") }
         account := gpphttp.Account{}
@@ -2219,6 +2312,9 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return nil
     }
 
+    // DeleteAccount deletes the authenticated account after password
+    // confirmation. Cookie submissions require CSRF validation. The lifecycle
+    // hooks can remove application data around the account deletion.
     func DeleteAccount(ctx *gpphttp.Context) error @{gpphttp.POST("/delete")} {
         if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "delete", 5, time.Hour) { return ctx.Text(429, "too many attempts") }
         if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
@@ -2249,11 +2345,14 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return gppAccountsPage(ctx, gppAccountsPageData{Title: "Account deleted", Kind: "deleted", Message: "Your account has been deleted and you have been signed out.", MessageKind: "success"})
     }
 
+    // ForgotPage renders the password recovery request page.
     func ForgotPage(ctx *gpphttp.Context) error @{gpphttp.GET("/forgot")} {
         if err := this._prepareRequest(ctx); err != nil { return err }
         return gppAccountsPage(ctx, gppAccountsPageData{Title: "Reset password", Kind: "forgot", Action: gppAccountsJoinHTTPPath(this.mountPath, "/forgot"), ActionBase: this.mountPath, CSRF: ctx.CSRFToken})
     }
 
+    // Forgot starts password recovery without disclosing whether an account
+    // exists. Recovery requests are rate-limited per email in rateLimitsTable.
     func Forgot(ctx *gpphttp.Context) error @{gpphttp.POST("/forgot")} {
         if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "recovery", 5, time.Hour) { return ctx.Text(429, "too many attempts") }
         if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
@@ -2282,12 +2381,15 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return gppAccountsPage(ctx, gppAccountsPageData{Title: "Reset password", Kind: "forgot", Action: gppAccountsJoinHTTPPath(this.mountPath, "/forgot"), ActionBase: this.mountPath, Message: message, MessageKind: "info", CSRF: ctx.Request.Form.Get("csrf")})
     }
 
+    // ResetPage renders the password reset page for a valid recovery token.
     func ResetPage(ctx *gpphttp.Context) error @{gpphttp.GET("/reset")} {
         if err := this._prepareRequest(ctx); err != nil { return err }
         token := ctx.Query("token")
         return gppAccountsPage(ctx, gppAccountsPageData{Title: "Choose a new password", Kind: "reset", Action: gppAccountsJoinHTTPPath(this.mountPath, "/reset"), ActionBase: this.mountPath, CSRF: ctx.CSRFToken, Token: token})
     }
 
+    // Reset sets a new password from a valid recovery token and invalidates
+    // other recovery links for the account.
     func Reset(ctx *gpphttp.Context) error @{gpphttp.POST("/reset")} {
         if !gppAccountsAllowAttempt(ctx.Request.RemoteAddr, "reset", 5, time.Hour) { return ctx.Text(429, "too many attempts") }
         if err := this._validateCSRF(ctx); err != nil { return ctx.Text(403, "invalid request") }
@@ -2316,12 +2418,14 @@ class Accounts @{gpphttp.Mountable, gpphttp.CacheControl("no-store")} {
         return nil
     }
 
+    // GrantRole grants a role to an account.
     func GrantRole(accountID string, role string) error {
         if strings.TrimSpace(role) == "" { return fmt.Errorf("http: role cannot be empty") }
         _, err := this.db.Exec(fmt.Sprintf("INSERT INTO %s (account_id,role) VALUES ($1,$2) ON CONFLICT(account_id,role) DO NOTHING", this.rolesTable), accountID, role)
         return err
     }
 
+    // RevokeRole removes a role from an account.
     func RevokeRole(accountID string, role string) error {
         _, err := this.db.Exec(fmt.Sprintf("DELETE FROM %s WHERE account_id=$1 AND role=$2", this.rolesTable), accountID, role)
         return err

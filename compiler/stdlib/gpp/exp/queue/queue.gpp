@@ -45,6 +45,7 @@ class Message @{gppencoding.Serializable} {
         return this.execution.Outcome()
     }
 
+    // QueuePriority returns the message priority; larger values run first.
     func QueuePriority() int {
         return this.Priority
     }
@@ -61,31 +62,37 @@ class Execution {
     retries int
     hasRetries bool
 
+    // Create initializes execution controls for a message attempt and its wake signal.
     static func Create(signal string) *Execution {
         execution := Execution()
         execution.signal = signal
         return execution
     }
 
+    // Signal returns the event that resumed this message, or an empty string for an ordinary attempt.
     func Signal() string {
         return this.signal
     }
 
+    // Continue checkpoints the updated message and schedules another execution attempt.
     func Continue() {
         this.continueExecution = true
     }
 
+    // WaitFor pauses this message until signal arrives or timeout elapses and emits timeoutEvent.
     func WaitFor(signal string, timeout time.Duration, timeoutEvent string) {
         this.waitFor = signal
         this.timeout = timeout
         this.timeoutEvent = timeoutEvent
     }
 
+    // RetryLimit overrides the queue retry limit for this message execution.
     func RetryLimit(retries int) {
         this.retries = retries
         this.hasRetries = true
     }
 
+    // Outcome returns the scheduling requests made during this execution.
     func Outcome() ExecutionOutcome {
         wakeAt := int64(0)
         if this.timeout > 0 {
@@ -141,6 +148,7 @@ type gppQueueEvent struct {
     Signal string
 }
 
+// DeadLetter describes a message whose execution exhausted its retry attempts.
 class DeadLetter {
     ID uint64
     Priority int
@@ -149,8 +157,9 @@ class DeadLetter {
     Message GppMessage
 }
 
-// Queue stores GPP messages in a local append-only Gob log. It is intended for
-// one process and small to medium queues.
+// Queue stores GPP messages in a local append-only GOB log and executes them in
+// the background. Delivery is at least once; use one open queue instance per file
+// in one process, and make message effects safe to repeat after a crash.
 class Queue {
     file string
     log *os.File
@@ -171,10 +180,12 @@ class Queue {
     closed bool
     failure error
 
+    // Create opens file with the default retry limit of three additional attempts.
     static func Create(file string) (*Queue, error) {
         return Queue.CreateWithRetries(file, 3)
     }
 
+    // CreateWithRetries opens file and sets the number of additional attempts after the first.
     static func CreateWithRetries(file string, retries int) (*Queue, error) {
         if strings.TrimSpace(file) == "" {
             return nil, fmt.Errorf("queue: file path cannot be empty")
@@ -379,13 +390,14 @@ class Queue {
         return nil
     }
 
-    // Push durably stores a message and schedules it for execution.
+    // Push durably stores and schedules a message. The message must extend Message
+    // and provide generated serialization for its fields.
     func Push(message GppMessage) error {
         _, err := this.PushID(message)
         return err
     }
 
-    // PushID stores a message and returns its durable queue ID.
+    // PushID durably stores and schedules a message, returning its ID for later Signal calls.
     func PushID(message GppMessage) (uint64, error) {
         class := message.GppRuntimeClass()
         if class == nil || !gppQueueIsMessageClass(class, map[*GppClass]bool {}) {
@@ -425,7 +437,7 @@ class Queue {
         return stored.ID, nil
     }
 
-    // Signal resumes a message waiting for the matching string event.
+    // Signal resumes a waiting message when id and eventName match its registered wait.
     func Signal(id uint64, eventName string) error {
         if eventName == "" {
             return fmt.Errorf("queue: signal event cannot be empty")
@@ -464,6 +476,7 @@ class Queue {
     }
 
     // Dead returns a snapshot of dead-letter messages without removing them.
+    // Each entry includes the restored concrete message, retry count, and last error.
     func Dead() []*DeadLetter {
         this.mu.Lock()
         stored := make([]gppQueueStored, 0, len(this.dead))
@@ -528,9 +541,9 @@ class Queue {
         return this.maybeCompact()
     }
 
-    // Drain stops accepting messages and waits for queued work to finish. If the
-    // timeout expires, it stops after the current message execution and preserves
-    // pending messages for the next queue.
+    // Drain stops accepting messages and waits up to timeout for work to finish.
+    // On timeout it stops after the active execution and preserves pending messages;
+    // worker cleanup may finish after Drain returns.
     func Drain(timeout time.Duration) error {
         this.closeMu.Lock()
         this.mu.Lock()
@@ -998,7 +1011,8 @@ class Queue {
     }
 }
 
-// New opens app.queue, or the supplied file, and allows three retries by default.
+// New opens app.queue, or the supplied file, with retries additional attempts after the first.
+// The default retry limit is three.
 func New(file string = "app.queue", retries int = 3) (*Queue, error) {
     return Queue.CreateWithRetries(file, retries)
 }

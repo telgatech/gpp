@@ -2,10 +2,12 @@ package gpp.encoding
 
 import yaml "gopkg.in/yaml.v3"
 
+// ToYAML encodes value as YAML bytes and returns marshal errors.
 func ToYAML(value any) ([]byte, error) {
 	return yaml.Marshal(value)
 }
 
+// FromYAML decodes YAML data into a value of type T and returns unmarshal errors.
 func FromYAML[T any](data []byte) (T, error) {
 	var value T
 	err := yaml.Unmarshal(data, &value)
