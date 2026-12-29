@@ -2123,7 +2123,7 @@ func main() {
 	if err != nil {
 		t.Fatalf("generated default object methods did not run: %v\n%s", err, output)
 	}
-	expected := "Employee{Name: \"Ada\", Age: 42, Id: 7}\nEmployee {\n    Name: \"Ada\"\n    Age: 42\n    Id: 7\n}\ncustom:Secret\nCustom {\n    Name: \"Secret\"\n}\n"
+	expected := "Employee{Name: \"Ada\", Age: 42, Id: 7}\nEmployee(\n    Name: \"Ada\",\n    Age: 42,\n    Id: 7,\n)\ncustom:Secret\nCustom(\n    Name: \"Secret\",\n)\n"
 	if string(output) != expected {
 		t.Fatalf("unexpected default object formatting:\n%s", output)
 	}

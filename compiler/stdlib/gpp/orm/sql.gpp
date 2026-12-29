@@ -301,7 +301,9 @@ func gppORMIsSelectQuery(query string) bool {
 	return false
 }
 
-// Get runs a full SQL query and scans its first row into an ORM model.
+// Get runs a full SQL query and scans its first row into an ORM model using the
+// model's orm.Column and orm.Ignore metadata. For ordinary typed SQL scanning,
+// use db.Get from gpp/sql.
 func Get[T any](exec SQLExecutor, query string, args ...any) (*T, error) {
 	target := new(T)
 	if err := gppORMGetSQL(exec, target, query, args...); err != nil {
@@ -310,7 +312,9 @@ func Get[T any](exec SQLExecutor, query string, args ...any) (*T, error) {
 	return target, nil
 }
 
-// Select runs a full SQL query and scans its rows into ORM models.
+// Select runs a full SQL query and scans its rows into ORM models using the
+// model's orm.Column and orm.Ignore metadata. For ordinary typed SQL scanning,
+// use db.Select from gpp/sql.
 func Select[T any](exec SQLExecutor, query string, args ...any) ([]*T, error) {
 	var targets []*T
 	if err := gppORMSelectSQL(exec, &targets, query, args...); err != nil {

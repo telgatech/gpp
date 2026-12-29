@@ -22,6 +22,23 @@ type exceptionContext struct {
 
 const exceptionRuntimeSourceMarker = "// __gppGeneratedExceptionRuntime__"
 
+func exceptionRuntimeNeeded(source string) bool {
+	for _, name := range []string{
+		"__gppThrownError",
+		"__gppExceptionReturn",
+		"__gppThrow",
+		"__gppRun",
+		"__gppCoalesce",
+		"__gppUnwrap",
+		"__gppDiscard",
+	} {
+		if strings.Contains(source, name) {
+			return true
+		}
+	}
+	return false
+}
+
 func exceptionRuntimeDefinitions() string {
 	return `type __gppThrownError struct {
 	err error

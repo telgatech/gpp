@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-29
+
+- Generate class `String()` output directly and format `Dump()` as a nested, copyable GPP constructor with trailing commas; use primitive formatting fast paths and retain comma-separated collection values.
+- Emit exception runtime helpers only when generated code uses them.
+- Clarified when SQL queries should use `db.Get`/`db.Select` versus ORM-aware `orm.Get`/`orm.Select`, and removed the duplicate typed-result-sets cookbook entry.
+- Documented the default class `String()` and `Dump()` methods.
+
 ## 2026-12-27
 
 - Removed the legacy `/learn` pages and made strict dead-link checking part of the documentation build.

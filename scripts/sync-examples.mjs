@@ -87,7 +87,6 @@ const exampleTitles = new Map([
 ])
 
 const cookbookRecipeTopics = new Map([
-  ['typed-resultsets', 'Strongly typed result sets'],
   ['user-accounts', 'Add user accounts'],
   ['markdown-blog', 'Add a Markdown blog'],
   ['go-interop', 'Use Go and GPP together'],
@@ -279,7 +278,7 @@ const sections = [
     slugs: [
       'http-basic-gpp', 'http-gpp',
       'prelude-gpp', 'csv-gpp', 'embed-gpp', 'html-template-gpp', 'tpl-gpp', 'sql-gpp',
-      'typed-resultsets', 'containers-gpp', 'cache-gpp', 'cache', 'cron-gpp', 'scheduled-work',
+      'containers-gpp', 'cache-gpp', 'cache', 'cron-gpp', 'scheduled-work',
       'queue-gpp', 'sse-gpp', 'serialization-gpp', 'orm-gpp', 'testing-gpp',
     ],
   },

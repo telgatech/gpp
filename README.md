@@ -78,7 +78,7 @@ unchanged. Add `.gpp` files whenever you want GPP features.
   annotated routing, request binding, middleware, and lifecycle hooks.
 - **[OpenAPI, Swagger, and OAuth](docs/guide/api-documentation.md)** —
   Generate API documentation and interactive Swagger UI, with OAuth/OIDC support.
-- **[Strongly typed result sets](docs/guide/sql.md)** — Return scalars, anonymous or
+- **[Typed SQL queries](docs/guide/sql.md)** — Return scalars, anonymous or
   named structs, or models from full SQL statements.
 - **[ORM models](docs/guide/orm.md)** — Map annotated models to tables and
   use model-oriented queries and persistence hooks.
@@ -205,7 +205,7 @@ supports CI-friendly check mode:
 
 ```bash
 gpp fmt examples/hello.gpp
-gpp fmt --check ./...
+gpp fmt --check examples/hello.gpp
 gpp fmt --stdout examples/hello.gpp
 ```
 

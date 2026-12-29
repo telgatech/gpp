@@ -250,6 +250,76 @@ func FormatObject(class *GppClass, object any, pretty bool) string {
 	return gppFormatObject(class, object, pretty, map[gppFormatVisit]bool{}, 0)
 }
 
+// FormatValue formats a value for a generated class String or Dump method.
+// The compiler emits the class fields directly, so reflection is unnecessary.
+func FormatValue(value any) string {
+	if value == nil {
+		return "nil"
+	}
+	switch value := value.(type) {
+	case string:
+		return gppStrconv.Quote(value)
+	case bool:
+		return gppStrconv.FormatBool(value)
+	case int:
+		return gppStrconv.Itoa(value)
+	case int8:
+		return gppStrconv.FormatInt(int64(value), 10)
+	case int16:
+		return gppStrconv.FormatInt(int64(value), 10)
+	case int32:
+		return gppStrconv.FormatInt(int64(value), 10)
+	case int64:
+		return gppStrconv.FormatInt(value, 10)
+	case uint:
+		return gppStrconv.FormatUint(uint64(value), 10)
+	case uint8:
+		return gppStrconv.FormatUint(uint64(value), 10)
+	case uint16:
+		return gppStrconv.FormatUint(uint64(value), 10)
+	case uint32:
+		return gppStrconv.FormatUint(uint64(value), 10)
+	case uint64:
+		return gppStrconv.FormatUint(value, 10)
+	case uintptr:
+		return gppStrconv.FormatUint(uint64(value), 10)
+	case float32:
+		return gppStrconv.FormatFloat(float64(value), 'g', -1, 32)
+	case float64:
+		return gppStrconv.FormatFloat(value, 'g', -1, 64)
+	default:
+		reflected := gppReflect.ValueOf(value)
+		if reflected.IsValid() {
+			if reflected.Kind() == gppReflect.Pointer {
+				if reflected.IsNil() {
+					return "nil"
+				}
+				return FormatValue(reflected.Elem().Interface())
+			}
+			if reflected.Kind() == gppReflect.Slice || reflected.Kind() == gppReflect.Array {
+				items := make([]string, reflected.Len())
+				for index := range items {
+					items[index] = FormatValue(reflected.Index(index).Interface())
+				}
+				return "[" + gppStrings.Join(items, ", ") + "]"
+			}
+		}
+		return gppFmt.Sprint(value)
+	}
+}
+
+// FormatValuePretty keeps primitive values on the fast path and uses the
+// recursive formatter for class and collection values so nested Dump output
+// remains readable.
+func FormatValuePretty(value any) string {
+	switch value.(type) {
+	case nil, string, bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, uintptr, float32, float64:
+		return FormatValue(value)
+	default:
+		return gppFormatValue(value, true, map[gppFormatVisit]bool{}, 1)
+	}
+}
+
 func gppFormatObject(class *GppClass, object any, pretty bool, active map[gppFormatVisit]bool, depth int) string {
 	if class == nil || object == nil {
 		return "nil"
@@ -281,11 +351,11 @@ func gppFormatObject(class *GppClass, object any, pretty bool, active map[gppFor
 	if !pretty {
 		return class.Name + "{" + gppStrings.Join(parts, ", ") + "}"
 	}
-	if len(parts) == 0 { return class.Name + " {}" }
+	if len(parts) == 0 { return class.Name + "()" }
 	indent := gppStrings.Repeat("    ", depth)
 	childIndent := gppStrings.Repeat("    ", depth+1)
-	for index := range parts { parts[index] = childIndent + parts[index] }
-	return class.Name + " {\n" + gppStrings.Join(parts, "\n") + "\n" + indent + "}"
+	for index := range parts { parts[index] = childIndent + parts[index] + "," }
+	return class.Name + "(\n" + gppStrings.Join(parts, "\n") + "\n" + indent + ")"
 }
 
 func gppFormatValue(object any, pretty bool, active map[gppFormatVisit]bool, depth int) string {
@@ -330,6 +400,9 @@ func __gppFormatObject(class *GppClass, object any, pretty bool) string {
 	return FormatObject(class, object, pretty)
 }
 
+func __gppFormatValue(value any) string { return FormatValue(value) }
+func __gppFormatValuePretty(value any) string { return FormatValuePretty(value) }
+
 	`
 	definitions = strings.ReplaceAll(definitions, "gppFmt", fmtAlias)
 	definitions = strings.ReplaceAll(definitions, "gppReflect", reflectAlias)
@@ -358,6 +431,9 @@ func __gppRegisteredFunctions() []GppFunction { return gppRuntime.RegisteredFunc
 func __gppFormatObject(class *GppClass, object any, pretty bool) string {
 	return gppRuntime.FormatObject(class, object, pretty)
 }
+
+func __gppFormatValue(value any) string { return gppRuntime.FormatValue(value) }
+func __gppFormatValuePretty(value any) string { return gppRuntime.FormatValuePretty(value) }
 `
 }
 

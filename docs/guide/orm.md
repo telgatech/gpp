@@ -18,9 +18,11 @@ employee.Update(db)
 
 Model-class queries such as `Employee.Get(db, "id = $1", employeeID)` use a
 condition fragment, with SQL built from the model mapping. For full SQL queries
-that return scalars or structs, use the separate
-[`gpp/sql` package](/library/sql). To scan full SQL results into
-ORM models, use `orm.Get[T]` or `orm.Select[T]`.
+that return scalars, structs, or model classes whose result columns match
+their Go field names, use `db.Get[T]` and `db.Select[T]` from the separate
+[`gpp/sql` package](/library/sql). The ORM package also exposes `orm.Get[T]`
+and `orm.Select[T]` for full SQL queries when scanning must follow ORM mapping
+annotations such as `orm.Column` and `orm.Ignore`.
 
 ## Compare handwritten queries with a model
 
@@ -76,10 +78,11 @@ employees := Employee.Select(db, "name LIKE $1 ORDER BY name", "A%")
 and `*sql.Tx`.
 
 `Employee.Get` and `Employee.Select` build queries from model metadata, so
-pass them a SQL condition fragment rather than a complete `SELECT`. If you
-need a complete query that returns ORM models, the ORM exposes
-`orm.Get[T]` and `orm.Select[T]`. For scalar or ordinary struct results,
-use `db.Get[T]` and `db.Select[T]` from [`gpp/sql`](/library/sql).
+pass them a SQL condition fragment rather than a complete `SELECT`. For a
+complete query, use `db.Get[*Employee]` or `db.Select[*Employee]` when columns
+match Go field names. Use `orm.Get[Employee]` or `orm.Select[Employee]` when
+the query should scan by the model's ORM column mapping, including custom
+`orm.Column` names and fields excluded with `orm.Ignore`.
 
 ## Common model operations
 

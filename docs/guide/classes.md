@@ -52,6 +52,39 @@ The compiler emits a Go struct for the fields and Go receiver methods for the
 behavior. That makes the relationship clear in source while preserving Go's
 types and execution model in the result.
 
+### `String()` and `Dump()`
+
+Unless a class provides or inherits these methods, GPP generates `String()`
+and `Dump()` for it. `String()` gives a compact representation and implements
+Go's `fmt.Stringer` convention, so printing a class with `fmt.Print`,
+`fmt.Println`, or `%v` uses it automatically:
+
+```gpp
+import "fmt"
+
+class Person {
+    Name string
+    Age int
+}
+
+person := Person(Name: "Ada", Age: 36)
+fmt.Println(person) // Person{Name: "Ada", Age: 36}
+```
+
+Call `Dump()` when you want a multiline GPP constructor form. It puts each
+field on its own line, includes trailing commas, and expands nested classes;
+that makes the fields easier to inspect or copy into a constructor call:
+
+```text
+Person(
+    Name: "Ada",
+    Age: 36,
+)
+```
+
+`Dump()` is a debugging and editing aid. Its output is not JSON or a stable
+serialization format.
+
 ## Generics
 
 A class can declare type parameters after its name. Use them for fields and

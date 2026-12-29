@@ -66,16 +66,18 @@ same way.
 
 ## Query ORM models
 
-The ORM owns model-specific column mapping. Use `orm.Get` and
-`orm.Select` for full-SQL queries into model classes:
+Use the `db.Get` and `db.Select` extension methods for full-SQL queries into
+model classes when result columns match their Go field names:
 
 ```gpp
-employee := orm.Get[Employee](db, "SELECT id, name FROM employees WHERE id = $1", id)
-employees := orm.Select[Employee](db, "SELECT id, name FROM employees ORDER BY id")
+employee := db.Get[*Employee]("SELECT id, name FROM employees WHERE id = $1", id)
+employees := db.Select[*Employee]("SELECT id, name FROM employees ORDER BY id")
 ```
 
-For model operations that build SQL from the mapping, use `Employee.Get`,
-`Employee.Select`, `Employee.Find`, and the other helpers from
+Use `orm.Get[Employee]` and `orm.Select[Employee]` when a full SQL query needs
+the ORM's column mapping, such as custom `orm.Column` names or `orm.Ignore`
+fields. For model operations that build SQL from the mapping, use
+`Employee.Get`, `Employee.Select`, `Employee.Find`, and the other helpers from
 [`gpp/orm`](/library/orm).
 
 `Get` and `Select` also accept the older destination-based form, but that form

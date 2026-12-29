@@ -40,8 +40,10 @@ err = row.Scan(&employee.ID, &employee.Name, &employee.Email)
 
 Model naming, primary-key defaults, query conditions, sorting, and cursor paging
 are described beside the corresponding annotations and methods in the API
-reference. Use `gpp/sql` for typed results from complete SQL queries that are not
-model CRUD operations.
+reference. For complete SQL queries, prefer `db.Get[T]` and `db.Select[T]` from
+[`gpp/sql`](/library/sql) when columns match Go field names. The ORM package's
+`Get[T]` and `Select[T]` apply `orm.Column` and `orm.Ignore` metadata while
+scanning full SQL query results into models.
 
 ## More examples
 
@@ -267,7 +269,9 @@ Generated from the bundled source for `gpp/orm`. This section lists exported dec
 <div class="api-signature-entry">
 <p class="api-signature"><code>func Get[T any](exec SQLExecutor, query string, args ...any) (*T, error)</code></p>
 <div class="api-signature-description">
-<p>Get runs a full SQL query and scans its first row into an ORM model.</p>
+<p>Get runs a full SQL query and scans its first row into an ORM model using the
+model's orm.Column and orm.Ignore metadata. For ordinary typed SQL scanning,
+use db.Get from gpp/sql.</p>
 </div>
 </div>
 
@@ -288,7 +292,9 @@ Generated from the bundled source for `gpp/orm`. This section lists exported dec
 <div class="api-signature-entry">
 <p class="api-signature"><code>func Select[T any](exec SQLExecutor, query string, args ...any) ([]*T, error)</code></p>
 <div class="api-signature-description">
-<p>Select runs a full SQL query and scans its rows into ORM models.</p>
+<p>Select runs a full SQL query and scans its rows into ORM models using the
+model's orm.Column and orm.Ignore metadata. For ordinary typed SQL scanning,
+use db.Select from gpp/sql.</p>
 </div>
 </div>
 

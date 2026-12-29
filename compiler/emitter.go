@@ -424,7 +424,8 @@ func emitFile(file *File, context constructorContext) ([]byte, error) {
 			context.Ternary.RuntimeEmitted = true
 		}
 	}
-	if context.Exceptions != nil && !context.Exceptions.RuntimeEmitted {
+	if context.Exceptions != nil && !context.Exceptions.RuntimeEmitted &&
+		(exceptionRuntimeNeeded(body) || exceptionRuntimeNeeded(templateDefinitions)) {
 		runtimeChunks = append(runtimeChunks, generatedSourceChunk(exceptionRuntimeSourceMarker+"\n"+exceptionRuntimeDefinitions()))
 		context.Exceptions.RuntimeEmitted = true
 	}
@@ -2320,7 +2321,10 @@ func emitClass(out *strings.Builder, file *File, class *ClassDecl, context const
 			if len(class.TypeParamsAST) != 0 {
 				continue
 			}
-			declaration := defaultObjectMethodDecl(class, method, context)
+			declaration, err := defaultObjectMethodDecl(class, method, context)
+			if err != nil {
+				return err
+			}
 			if err := format.Node(out, token.NewFileSet(), declaration); err != nil {
 				return err
 			}
@@ -2881,22 +2885,76 @@ func typeParameterNames(parameters []TypeParameterNode) string {
 	return "[" + strings.Join(names, ", ") + "]"
 }
 
-func defaultObjectMethodDecl(class *ClassDecl, method Method, context constructorContext) *ast.FuncDecl {
+func defaultObjectMethodDecl(class *ClassDecl, method Method, context constructorContext) (*ast.FuncDecl, error) {
 	pretty := method.Name == "Dump"
-	var formatter ast.Expr = ast.NewIdent("__gppFormatObject")
-	if context.IntrospectionRuntimeImport != "" {
-		formatter = &ast.SelectorExpr{X: ast.NewIdent("gppRuntime"), Sel: ast.NewIdent("FormatObject")}
+	fields, err := constructorFieldsVisibleToClass(class, classesForClass(context, class))
+	if err != nil {
+		return nil, err
+	}
+	counts := map[string]int{}
+	for _, field := range fields {
+		counts[field.Name]++
+	}
+	parts := make([]ast.Expr, 0, 2+len(fields)*2)
+	opening := class.Name + "{"
+	closing := "}"
+	if pretty {
+		if len(fields) > 0 {
+			opening = class.Name + "(\n"
+			closing = ")"
+		} else {
+			opening = class.Name + "()"
+			closing = ""
+		}
+	}
+	parts = append(parts, &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(opening)})
+	for _, field := range fields {
+		name := field.Name
+		if counts[name] > 1 && field.Owner != "" {
+			name = field.Owner + "." + name
+		}
+		access := ast.Expr(ast.NewIdent("this"))
+		for _, part := range field.Path {
+			access = &ast.SelectorExpr{X: access, Sel: ast.NewIdent(classParentFieldName(part))}
+		}
+		access = &ast.SelectorExpr{X: access, Sel: ast.NewIdent(generatedMemberName(field.Name))}
+		if pretty {
+			parts = append(parts, &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote("    " + name + ": ")})
+		} else {
+			if len(parts) > 1 {
+				parts = append(parts, &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(", ")})
+			}
+			parts = append(parts, &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(name + ": ")})
+		}
+		valueFormatterName := "__gppFormatValue"
+		if pretty {
+			valueFormatterName = "__gppFormatValuePretty"
+		}
+		valueFormatter := ast.Expr(ast.NewIdent(valueFormatterName))
+		if context.IntrospectionRuntimeImport != "" {
+			runtimeFormatterName := "FormatValue"
+			if pretty {
+				runtimeFormatterName = "FormatValuePretty"
+			}
+			valueFormatter = &ast.SelectorExpr{X: ast.NewIdent("gppRuntime"), Sel: ast.NewIdent(runtimeFormatterName)}
+		}
+		formattedValue := &ast.CallExpr{Fun: valueFormatter, Args: []ast.Expr{access}}
+		parts = append(parts, formattedValue)
+		if pretty {
+			parts = append(parts, &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(",\n")})
+		}
+	}
+	parts = append(parts, &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(closing)})
+	formatted := parts[0]
+	for _, part := range parts[1:] {
+		formatted = &ast.BinaryExpr{X: formatted, Op: token.ADD, Y: part}
 	}
 	return &ast.FuncDecl{
 		Recv: &ast.FieldList{List: []*ast.Field{{Names: []*ast.Ident{ast.NewIdent("this")}, Type: ast.NewIdent(class.Name)}}},
 		Name: ast.NewIdent(method.Name),
 		Type: &ast.FuncType{Params: &ast.FieldList{}, Results: &ast.FieldList{List: []*ast.Field{{Type: ast.NewIdent("string")}}}},
-		Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{&ast.CallExpr{Fun: formatter, Args: []ast.Expr{
-			ast.NewIdent("Gpp" + class.Name + "Class"),
-			ast.NewIdent("this"),
-			&ast.Ident{Name: strconv.FormatBool(pretty)},
-		}}}}}},
-	}
+		Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{formatted}}}},
+	}, nil
 }
 
 // genericInheritedParentForMethod identifies the direct generic parent whose

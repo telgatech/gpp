@@ -23,7 +23,6 @@ import queue from '../../../examples/queue.gpp?raw'
 import regexp from '../../../examples/regexp.gpp?raw'
 import safeAccess from '../../../examples/safe_access.gpp?raw'
 import serialization from '../../../examples/serialization.gpp?raw'
-import sqlExample from '../../../examples/sql.gpp?raw'
 import workflow from '../../../examples/workflow.gpp?raw'
 import examplesIndex from '../examples-source/index.md?raw'
 
@@ -39,13 +38,6 @@ const groups = [
   {
     title: 'Build an app',
     recipes: [
-      {
-        id: 'typed-resultsets',
-        title: 'Strongly typed result sets',
-        description: 'Query SQL directly into typed classes and inline struct shapes, with errors handled through exceptions.',
-        command: 'gpp run examples/sql.gpp',
-        files: [{ name: 'examples/sql.gpp', source: sqlExample }],
-      },
       {
         id: 'user-accounts',
         title: 'Add user accounts',

@@ -52,7 +52,6 @@ The example pages show complete source files and the command to run each example
 - [HTML templates](/examples/html-template-gpp) — passes a standard `html/template` set to `http.Context` and matches a `/users/{id}` definition against `/users/123`.
 - [Typed templates](/examples/tpl-gpp) — typed template declarations, standard `html/template` actions, typed `TypedTemplates.Name` rendering, dynamic `tpl.Execute`, path metadata, ad-hoc source execution, and registered template functions. The page also includes its companion resource files: `tpl_external.gpp.tpl`.
 - [Typed SQL queries](/examples/sql-gpp) — direct full-SQL access through `gpp/sql`, with typed scalar and struct results, the shared `Executor` interface, and queries through both a database handle and an active transaction.
-- [Strongly typed result sets](/examples/typed-resultsets) — Strongly typed result sets.
 - [Generic containers](/examples/containers-gpp) — typed containers from the bundled `gpp/container` package, storing primitive values, classes, named structs, and anonymous structs.
 - [Typed cache](/examples/cache-gpp) — an experimental typed cache with GOB serialization, TTLs, and load-on-miss behavior.
 - [Cache expensive results](/examples/cache) — Cache expensive results.
